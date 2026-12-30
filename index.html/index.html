@@ -1,0 +1,321 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MY 2027 | Personal Dashboard</title>
+
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+
+body{
+ background:#f4f6f9;
+ color:#202938;
+ font-family:Arial,sans-serif;
+ padding:22px 15px;
+}
+
+.container{max-width:850px;margin:auto}
+
+header{
+ display:flex;
+ justify-content:space-between;
+ align-items:center;
+ margin-bottom:25px;
+}
+
+h1{font-size:27px}
+.subtitle{color:#8993a1;font-size:12px;margin-top:7px}
+
+.date{
+ background:white;
+ padding:15px;
+ border-radius:12px;
+ margin-bottom:18px;
+ font-weight:bold;
+}
+
+.card{
+ background:white;
+ padding:20px;
+ border-radius:16px;
+ margin-bottom:18px;
+ box-shadow:0 3px 15px #17203308;
+}
+
+h2{font-size:19px;margin-bottom:16px}
+h3{font-size:17px;margin-bottom:15px}
+
+.stats{
+ display:flex;
+ justify-content:space-between;
+ margin:15px 0 10px;
+ font-size:14px;
+}
+
+.progress{
+ background:#edf0f4;
+ height:11px;
+ border-radius:20px;
+ overflow:hidden;
+}
+
+.bar{
+ background:#219b72;
+ height:100%;
+ width:0%;
+ transition:.3s;
+}
+
+.task{
+ display:flex;
+ align-items:center;
+ gap:12px;
+ padding:15px 0;
+ border-bottom:1px solid #edf0f4;
+}
+
+.task:last-child{border:0}
+
+.task input{
+ width:20px;
+ height:20px;
+ accent-color:#219b72;
+ flex-shrink:0;
+}
+
+.task span{flex:1;font-size:14px}
+
+.task input:checked+span{
+ text-decoration:line-through;
+ color:#a0a8b2;
+}
+
+.time{
+ font-size:12px;
+ color:#84909e;
+ min-width:110px;
+}
+
+button{
+ border:none;
+ background:#202938;
+ color:white;
+ padding:12px 17px;
+ border-radius:9px;
+ cursor:pointer;
+}
+
+button:active{opacity:.7}
+
+.small{font-size:12px;color:#87909d;line-height:1.6}
+
+.footer{text-align:center;padding:20px;color:#8993a1;font-size:12px}
+
+@media(max-width:500px){
+ .time{min-width:88px;font-size:11px}
+ .task span{font-size:13px}
+ .card{padding:16px}
+}
+</style>
+</head>
+
+<body>
+<div class="container">
+
+<header>
+ <div>
+  <h1>MY 2027 ✨</h1>
+  <div class="subtitle">YOUR GOALS. YOUR DISCIPLINE. YOUR FUTURE.</div>
+ </div>
+ <div style="font-size:27px">🖤</div>
+</header>
+
+<div class="date" id="date"></div>
+
+<div class="card">
+ <h2>Today's Progress</h2>
+ <div class="stats">
+  <b id="count">0 / 18 completed</b>
+  <b id="percent">0%</b>
+ </div>
+ <div class="progress">
+  <div class="bar" id="bar"></div>
+ </div>
+ <p class="small" style="margin-top:12px" id="message">
+  Start your day. Make it count.
+ </p>
+</div>
+
+<div class="card">
+ <h2>My Daily Timetable 🗓️</h2>
+ <div id="timetable"></div>
+</div>
+
+<div class="card">
+ <h2>Daily Checklist ✓</h2>
+ <p class="small">Complete your activities and track your progress.</p>
+ <div id="checklist"></div>
+</div>
+
+<div class="card">
+ <h3>Daily Reflection 🌙</h3>
+ <textarea id="reflection"
+ placeholder="What did I achieve today?"
+ style="width:100%;height:90px;padding:12px;border:1px solid #ddd;border-radius:10px;font:14px Arial;resize:vertical"></textarea>
+ <button style="margin-top:12px" onclick="saveReflection()">Save Reflection</button>
+ <p class="small" id="savedMessage" style="margin-top:10px"></p>
+</div>
+
+<div class="card">
+ <h3>Reset Progress</h3>
+ <p class="small">Reset only today's completed activities.</p>
+ <button onclick="resetToday()" style="margin-top:12px;background:#b94d4d">
+ Reset Today
+ </button>
+</div>
+
+<div class="footer">
+ SMALL STEPS EVERY DAY. BIG DREAMS FOR TOMORROW. 🦋
+</div>
+
+</div>
+
+<script>
+
+const routine=[
+ ["05:30 AM","Wake up"],
+ ["05:30–05:50 AM","Meditation 🧘"],
+ ["05:50–06:30 AM","Workout 🏋️"],
+ ["06:30–07:30 AM","Breakfast & Get Ready"],
+ ["07:30–09:30 AM","A/L Study 📚"],
+ ["09:30–10:00 AM","Break"],
+ ["10:00 AM–12:00 PM","A/L Study 📚"],
+ ["12:00–01:00 PM","Lunch & Rest"],
+ ["01:00–02:00 PM","English Learning 🇬🇧"],
+ ["02:00–03:30 PM","A/L Study 📚"],
+ ["03:30–04:00 PM","Break"],
+ ["04:00–05:30 PM","Martial Arts 🥋"],
+ ["05:30–06:30 PM","Shower & Dinner"],
+ ["06:30–08:00 PM","BIA Brand 🐍"],
+ ["08:00–08:30 PM","A/L Revision ✍️"],
+ ["08:30–09:00 PM","Meditation & Relax"],
+ ["09:00 PM","Sleep 🌙"]
+];
+
+const goals=[
+ "Wake up on time",
+ "Morning Meditation",
+ "Workout",
+ "A/L Study – Session 1",
+ "A/L Study – Session 2",
+ "English Learning",
+ "A/L Study – Session 3",
+ "Martial Arts",
+ "BIA Brand Work",
+ "A/L Revision",
+ "Evening Meditation",
+ "Sleep on time"
+];
+
+const today=new Date().toLocaleDateString("en-CA");
+const storageKey="my2027_"+today;
+
+let completed=JSON.parse(localStorage.getItem(storageKey)||"[]");
+
+document.getElementById("date").textContent=
+ new Date().toLocaleDateString("en-US",{
+ weekday:"long",year:"numeric",month:"long",day:"numeric"
+ });
+
+const timetable=document.getElementById("timetable");
+
+routine.forEach(item=>{
+ const row=document.createElement("div");
+ row.className="task";
+
+ const time=document.createElement("div");
+ time.className="time";
+ time.textContent=item[0];
+
+ const name=document.createElement("span");
+ name.textContent=item[1];
+
+ row.append(time,name);
+ timetable.appendChild(row);
+});
+
+const checklist=document.getElementById("checklist");
+
+goals.forEach((goal,index)=>{
+ const row=document.createElement("label");
+ row.className="task";
+
+ const input=document.createElement("input");
+ input.type="checkbox";
+ input.checked=completed.includes(index);
+
+ const name=document.createElement("span");
+ name.textContent=goal;
+
+ input.addEventListener("change",()=>{
+  if(input.checked){
+   completed.push(index);
+  }else{
+   completed=completed.filter(x=>x!==index);
+  }
+  save();
+ });
+
+ row.append(input,name);
+ checklist.appendChild(row);
+});
+
+function save(){
+ completed=[...new Set(completed)];
+ localStorage.setItem(storageKey,JSON.stringify(completed));
+ update();
+}
+
+function update(){
+ const total=goals.length;
+ const done=completed.length;
+ const percent=Math.round(done/total*100);
+
+ document.getElementById("count").textContent=
+ done+" / "+total+" completed";
+
+ document.getElementById("percent").textContent=percent+"%";
+ document.getElementById("bar").style.width=percent+"%";
+
+ document.getElementById("message").textContent=
+ percent===100?"Amazing! You completed today's goals! 🎉":
+ percent>=50?"You're doing great. Keep going! 💪":
+ "Start your day. Make it count.";
+}
+
+function resetToday(){
+ if(confirm("Are you sure you want to reset today's progress?")){
+  completed=[];
+  localStorage.removeItem(storageKey);
+  document.querySelectorAll("#checklist input").forEach(x=>x.checked=false);
+  update();
+ }
+}
+
+const reflection=document.getElementById("reflection");
+const reflectionKey="reflection_"+today;
+
+reflection.value=localStorage.getItem(reflectionKey)||"";
+
+function saveReflection(){
+ localStorage.setItem(reflectionKey,reflection.value);
+ document.getElementById("savedMessage").textContent="Reflection saved! ✓";
+}
+
+update();
+
+</script>
+</body>
+</html>
