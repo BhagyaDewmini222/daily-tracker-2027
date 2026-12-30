@@ -26,7 +26,7 @@ button:active{opacity:.7}.primary{background:linear-gradient(120deg,#7955b8,#a45
 input,textarea{font:14px Arial;color:var(--text);background:#0e0e16;border:1px solid #383648;border-radius:10px;padding:12px;width:100%;outline:none}
 input:focus,textarea:focus{border-color:var(--purple)}textarea{min-height:90px;resize:vertical}
 .auth-wrap{max-width:440px;margin:8vh auto}.auth-wrap .card{padding:24px}.auth-wrap input{margin:7px 0 12px}
-.hidden{display:none!important}.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.between{justify-content:space-between}
+.hidden{display:none!important}.nav{display:flex;gap:9px;flex-wrap:wrap;margin:0 0 16px}.nav button.active{background:linear-gradient(120deg,#7955b8,#a45b9b);border-color:transparent}.page{display:block}.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.between{justify-content:space-between}
 .calendar-head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:14px}
 .calendar-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
 .weekday{text-align:center;color:var(--muted);font-size:11px;padding:5px 0}
@@ -66,6 +66,8 @@ input:focus,textarea:focus{border-color:var(--purple)}textarea{min-height:90px;r
  <div class="row"><span class="cat">🐈‍⬛</span><button class="ghost" id="logoutBtn">Log out</button></div>
 </header>
 <div class="date-pill" id="dateLabel"></div>
+<nav class="nav"><button class="active" id="homeNav">🏠 Home</button><button id="calendarNav">🗓️ Calendar</button></nav>
+<section id="homePage" class="page">
 <div class="card">
  <span class="card-cat">🐈‍⬛</span><h2>Today's Progress</h2>
  <div class="stats"><b id="count">0 / 12 completed</b><b id="percent">0%</b></div>
@@ -73,6 +75,17 @@ input:focus,textarea:focus{border-color:var(--purple)}textarea{min-height:90px;r
  <p class="small" id="message">Start your day. Make it count.</p>
 </div>
 
+<div class="card"><span class="card-cat">📚</span><h2>My Personal Timetable</h2>
+ <p class="small">Change the times and activities to fit your own routine. Your timetable is private to your account.</p>
+ <div id="timetable"></div>
+ <div class="row" style="margin-top:14px"><button class="primary" id="editTimetableBtn">Edit my timetable</button><button class="ghost hidden" id="addTaskBtn">+ Add activity</button><button class="primary hidden" id="saveTimetableBtn">Save timetable</button><button class="ghost hidden" id="cancelTimetableBtn">Cancel</button></div>
+ <p class="small" id="timetableMessage"></p>
+</div>
+<div class="card"><span class="card-cat">🐾</span><h2 id="checkTitle">Daily Checklist ✓</h2><p class="small">Complete your activities and track your progress.</p><div id="checklist"></div><div id="status"></div></div>
+<div class="card"><span class="card-cat">🌙</span><h3>Daily Reflection</h3><textarea id="reflection" placeholder="What did I achieve today?"></textarea><button class="primary" style="margin-top:11px" id="saveReflectionBtn">Save Reflection</button><p class="small" id="savedMessage"></p></div>
+<div class="card"><h3>Reset Progress</h3><p class="small">Reset only the selected date's completed activities.</p><button class="danger" style="margin-top:11px" id="resetBtn">Reset Selected Day</button></div>
+</section>
+<section id="calendarPage" class="page hidden">
 <div class="card">
  <span class="card-cat">🐈‍⬛ 📅</span><h2>2027 Calendar</h2>
  <div class="calendar-head"><button class="ghost" id="prevMonth">‹</button><div class="month-title" id="monthTitle"></div><button class="ghost" id="nextMonth">›</button></div>
@@ -87,10 +100,8 @@ input:focus,textarea:focus{border-color:var(--purple)}textarea{min-height:90px;r
  <p class="small" id="countdownNote">Counting down to January 1, 2028.</p>
 </div>
 
-<div class="card"><span class="card-cat">📚</span><h2>My Daily Timetable</h2><div id="timetable"></div></div>
-<div class="card"><span class="card-cat">🐾</span><h2 id="checkTitle">Daily Checklist ✓</h2><p class="small">Complete your activities and track your progress.</p><div id="checklist"></div><div id="status"></div></div>
-<div class="card"><span class="card-cat">🌙</span><h3>Daily Reflection</h3><textarea id="reflection" placeholder="What did I achieve today?"></textarea><button class="primary" style="margin-top:11px" id="saveReflectionBtn">Save Reflection</button><p class="small" id="savedMessage"></p></div>
-<div class="card"><h3>Reset Progress</h3><p class="small">Reset only the selected date's completed activities.</p><button class="danger" style="margin-top:11px" id="resetBtn">Reset Selected Day</button></div>
+
+</section>
 <div class="footer">SMALL STEPS EVERY DAY. BIG DREAMS FOR TOMORROW. 🦋</div>
 </div>
 
@@ -114,13 +125,51 @@ const routine=[
 ];
 const goals=["Wake up on time","Morning Meditation","Workout","A/L Study – Session 1","A/L Study – Session 2","English Learning","A/L Study – Session 3","Martial Arts","BIA Brand Work","A/L Revision","Evening Meditation","Sleep on time"];
 const $=id=>document.getElementById(id);
-let user=null,selectedDate=localDateKey(new Date()),monthView=0,completed=[],reflectionText="",loading=false;
+let user=null,selectedDate=localDateKey(new Date()),monthView=0,completed=[],reflectionText="",loading=false,personalRoutine=routine.map(x=>[...x]),editingRoutine=false;
 function localDateKey(d){return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`}
 function parseKey(k){const [y,m,d]=k.split("-").map(Number);return new Date(y,m-1,d)}
 function escapeText(s){return String(s??"")}
 function dayRef(k){return doc(db,"users",user.uid,"days",k)}
 function setStatus(t){$("status").textContent=t}
-function renderRoutine(){const el=$("timetable");el.innerHTML="";routine.forEach(([t,n])=>{const r=document.createElement("div");r.className="task";const a=document.createElement("div");a.className="time";a.textContent=t;const b=document.createElement("span");b.textContent=n;r.append(a,b);el.append(r)})}
+function renderRoutine(){
+ const el=$("timetable");el.innerHTML="";
+ personalRoutine.forEach(([time,name],i)=>{
+  const r=document.createElement("div");r.className="task";
+  if(editingRoutine){
+   const t=document.createElement("input");t.value=time;t.placeholder="Time";t.setAttribute("aria-label","Activity time");t.style.flex="0 0 37%";
+   const n=document.createElement("input");n.value=name;n.placeholder="Activity";n.setAttribute("aria-label","Activity name");n.style.flex="1";
+   const del=document.createElement("button");del.textContent="×";del.className="danger";del.title="Remove activity";
+   t.addEventListener("input",()=>personalRoutine[i][0]=t.value);
+   n.addEventListener("input",()=>personalRoutine[i][1]=n.value);
+   del.addEventListener("click",()=>{personalRoutine.splice(i,1);renderRoutine()});
+   r.append(t,n,del);
+  }else{
+   const a=document.createElement("div");a.className="time";a.textContent=time;
+   const b=document.createElement("span");b.textContent=name;r.append(a,b);
+  }
+  el.append(r);
+ });
+ $("editTimetableBtn").classList.toggle("hidden",editingRoutine);
+ $("addTaskBtn").classList.toggle("hidden",!editingRoutine);
+ $("saveTimetableBtn").classList.toggle("hidden",!editingRoutine);
+ $("cancelTimetableBtn").classList.toggle("hidden",!editingRoutine);
+}
+async function loadPersonalRoutine(){
+ try{
+  const snap=await getDoc(dayRef("_settings"));
+  if(snap.exists()&&Array.isArray(snap.data().timetable))personalRoutine=snap.data().timetable;
+  else personalRoutine=routine.map(x=>[...x]);
+ }catch(e){personalRoutine=routine.map(x=>[...x]);$("timetableMessage").textContent="Could not load your saved timetable: "+e.message}
+ renderRoutine();
+}
+async function savePersonalRoutine(){
+ const cleaned=personalRoutine.map(x=>[String(x[0]||"").trim(),String(x[1]||"").trim()]).filter(x=>x[0]&&x[1]);
+ if(!cleaned.length){$("timetableMessage").textContent="Please keep at least one activity.";return}
+ try{
+  await setDoc(dayRef("_settings"),{timetable:cleaned,updatedAt:new Date().toISOString()},{merge:true});
+  personalRoutine=cleaned;editingRoutine=false;renderRoutine();$("timetableMessage").textContent="Your personal timetable is saved to your account ✓";
+ }catch(e){$("timetableMessage").textContent="Save failed: "+e.message}
+}
 async function loadDay(k){
  selectedDate=k;completed=[];reflectionText="";$("checkTitle").textContent=`Daily Checklist · ${k}`;$("savedMessage").textContent="";setStatus("Loading day...");
  try{const snap=await getDoc(dayRef(k));if(snap.exists()){const data=snap.data();completed=Array.isArray(data.completed)?data.completed:[];reflectionText=data.reflection||""}}
@@ -138,18 +187,25 @@ function renderCalendar(){
  const y=2027,m=monthView,first=new Date(y,m,1),days=new Date(y,m+1,0).getDate(),offset=first.getDay(),today=localDateKey(new Date()),grid=$("calendar");grid.innerHTML="";$("monthTitle").textContent=first.toLocaleDateString("en-US",{month:"long",year:"numeric"});
  ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"].forEach(w=>{const e=document.createElement("div");e.className="weekday";e.textContent=w;grid.append(e)});
  for(let i=0;i<offset;i++){const e=document.createElement("div");e.className="day empty";grid.append(e)}
- for(let d=1;d<=days;d++){const key=`2027-${String(m+1).padStart(2,"0")}-${String(d).padStart(2,"0")}`,past=key<today,b=document.createElement("button");b.className="day"+(past?" past":"")+(key===today?" today":"")+(key===selectedDate?" selected":"");b.textContent=d;if(past){const mark=document.createElement("span");mark.className="mark";mark.textContent="×";b.append(mark)}b.title=past?"Date ended":"Select date";b.addEventListener("click",()=>loadDay(key));grid.append(b)}
+ for(let d=1;d<=days;d++){const key=`2027-${String(m+1).padStart(2,"0")}-${String(d).padStart(2,"0")}`,past=key<today,b=document.createElement("button");b.className="day"+(past?" past":"")+(key===today?" today":"")+(key===selectedDate?" selected":"");b.textContent=d;if(past){const mark=document.createElement("span");mark.className="mark";mark.textContent="×";b.append(mark)}b.title=past?"Date ended":"Select date";b.addEventListener("click",async()=>{await loadDay(key);showPage("home")});grid.append(b)}
 }
 function updateCountdown(){const now=new Date(),end=new Date(2028,0,1),startToday=new Date(now.getFullYear(),now.getMonth(),now.getDate()),days=Math.max(0,Math.ceil((end-startToday)/86400000));$("daysLeft").textContent=days;$("countdownNote").textContent=days===0?"2027 has ended. Welcome to 2028!":"Days remaining until January 1, 2028."}
+function showPage(which){const home=which==="home";$("homePage").classList.toggle("hidden",!home);$("calendarPage").classList.toggle("hidden",home);$("homeNav").classList.toggle("active",home);$("calendarNav").classList.toggle("active",!home)}
 function scheduleMidnight(){const now=new Date(),next=new Date(now.getFullYear(),now.getMonth(),now.getDate()+1,0,0,1),delay=next-now;setTimeout(()=>{updateCountdown();renderCalendar();if(selectedDate===localDateKey(new Date()))loadDay(selectedDate);scheduleMidnight()},Math.max(1000,delay))}
+$("editTimetableBtn").addEventListener("click",()=>{editingRoutine=true;renderRoutine();$("timetableMessage").textContent="Edit the time and activity fields below."});
+$("addTaskBtn").addEventListener("click",()=>{personalRoutine.push(["New time","New activity"]);renderRoutine()});
+$("cancelTimetableBtn").addEventListener("click",async()=>{editingRoutine=false;await loadPersonalRoutine();$("timetableMessage").textContent="Changes cancelled."});
+$("saveTimetableBtn").addEventListener("click",savePersonalRoutine);
 $("loginBtn").addEventListener("click",async()=>{try{await signInWithEmailAndPassword(auth,$("email").value.trim(),$("password").value);$("authMessage").textContent=""}catch(e){$("authMessage").textContent=e.message}});
 $("signupBtn").addEventListener("click",async()=>{try{await createUserWithEmailAndPassword(auth,$("email").value.trim(),$("password").value);$("authMessage").textContent=""}catch(e){$("authMessage").textContent=e.message}});
 $("logoutBtn").addEventListener("click",()=>signOut(auth));
+$("homeNav").addEventListener("click",()=>showPage("home"));
+$("calendarNav").addEventListener("click",()=>{showPage("calendar");renderCalendar();updateCountdown()});
 $("prevMonth").addEventListener("click",()=>{monthView=Math.max(0,monthView-1);renderCalendar()});
 $("nextMonth").addEventListener("click",()=>{monthView=Math.min(11,monthView+1);renderCalendar()});
 $("saveReflectionBtn").addEventListener("click",async()=>{reflectionText=$("reflection").value;await persistDay();$("savedMessage").textContent="Reflection saved ✓"});
 $("resetBtn").addEventListener("click",async()=>{if(confirm("Reset the selected date's checklist and reflection?")){completed=[];reflectionText="";$("reflection").value="";renderChecklist();updateProgress();await persistDay();$("savedMessage").textContent="Selected day reset."}});
-onAuthStateChanged(auth,async u=>{user=u;if(u){$("authScreen").classList.add("hidden");$("app").classList.remove("hidden");$("dateLabel").textContent=new Date().toLocaleDateString("en-US",{weekday:"long",year:"numeric",month:"long",day:"numeric"});monthView=selectedDate.startsWith("2027-")?Number(selectedDate.slice(5,7))-1:0;renderRoutine();renderCalendar();updateCountdown();await loadDay(selectedDate);scheduleMidnight()}else{$("app").classList.add("hidden");$("authScreen").classList.remove("hidden")}});
+onAuthStateChanged(auth,async u=>{user=u;if(u){$("authScreen").classList.add("hidden");$("app").classList.remove("hidden");$("dateLabel").textContent=new Date().toLocaleDateString("en-US",{weekday:"long",year:"numeric",month:"long",day:"numeric"});monthView=selectedDate.startsWith("2027-")?Number(selectedDate.slice(5,7))-1:0;renderCalendar();updateCountdown();await loadPersonalRoutine();await loadDay(selectedDate);scheduleMidnight()}else{$("app").classList.add("hidden");$("authScreen").classList.remove("hidden")}});
 </script>
 </body>
 </html>
