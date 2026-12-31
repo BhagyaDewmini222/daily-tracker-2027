@@ -41,7 +41,11 @@ input:focus,textarea:focus{border-color:var(--purple)}textarea{min-height:90px;r
 .footer{text-align:center;padding:18px;color:#777387;font-size:11px}
 #status{font-size:12px;color:var(--green);min-height:18px;margin-top:8px}
 #authMessage{min-height:20px;color:var(--pink)}
-@media(max-width:520px){body{padding:14px 10px 35px}h1{font-size:23px}.card{padding:15px}.time{min-width:90px;font-size:10px}.task span{font-size:12px}.day{min-height:39px}.calendar-grid{gap:4px}}
+.empty-routine{padding:18px 12px;text-align:center;border:1px dashed #48405e;border-radius:12px;color:var(--muted);font-size:13px;line-height:1.7}
+.routine-editor-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.5fr) auto;gap:8px;align-items:center;width:100%}
+.routine-editor-row input{min-width:0}
+.template-box{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}.template-box select{flex:1;min-width:180px}.progress-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:14px}.mini-stat{background:#101019;border:1px solid #302b40;border-radius:13px;padding:13px}.mini-stat strong{display:block;font-size:23px;color:var(--purple);margin-bottom:5px}.mini-stat span{font-size:11px;color:var(--muted)}.progress-track{height:7px;background:#292938;border-radius:20px;overflow:hidden;margin-top:8px}.progress-track div{height:100%;background:linear-gradient(90deg,var(--purple),var(--pink));width:0}.template-hint{font-size:11px;color:var(--muted);line-height:1.5;margin:8px 0}
+@media(max-width:520px){body{padding:14px 10px 35px}h1{font-size:23px}.card{padding:15px}.time{min-width:90px;font-size:10px}.task span{font-size:12px}.day{min-height:39px}.calendar-grid{gap:4px}.routine-editor-row{grid-template-columns:1fr 1.2fr auto}.routine-editor-row input{padding:10px 7px;font-size:12px}.routine-editor-row button{padding:9px 11px}}
 </style>
 </head>
 <body>
@@ -78,10 +82,11 @@ input:focus,textarea:focus{border-color:var(--purple)}textarea{min-height:90px;r
  <div class="progress"><div class="bar" id="bar"></div></div>
  <p class="small" id="message">Start your day. Make it count.</p>
 </div>
+<div class="card"><span class="card-cat">📈</span><h2>My Progress Overview</h2><p class="small">Only you can see the progress saved in your account.</p><div class="progress-grid"><div class="mini-stat"><strong id="weekPercent">0%</strong><span>This week's average</span><div class="progress-track"><div id="weekBar"></div></div></div><div class="mini-stat"><strong id="weekDays">0 / 7</strong><span>Days with completed goals</span><div class="progress-track"><div id="weekDaysBar"></div></div></div></div><p class="small" id="progressNote">Your weekly progress will appear here.</p></div>
 <div class="card"><span class="card-cat">📚</span><h2>My Personal Timetable</h2>
- <p class="small">Change the times and activities to fit your own routine. Your timetable is private to your account.</p>
- <div id="timetable"></div>
- <div class="row" style="margin-top:14px"><button class="primary" id="editTimetableBtn">Edit my timetable</button><button class="ghost hidden" id="addTaskBtn">+ Add activity</button><button class="primary hidden" id="saveTimetableBtn">Save timetable</button><button class="ghost hidden" id="cancelTimetableBtn">Cancel</button></div>
+ <p class="small">Create your own routine. Add your activities and times. Your timetable is private to your account.</p>
+ <div id="templateArea" class="hidden"><label class="small" for="templateSelect">Choose a suggested timetable</label><div class="template-box"><select id="templateSelect"><option value="">Choose a template...</option><option value="student">School / A/L Student</option><option value="university">University Student</option><option value="office">Office Worker</option><option value="freelancer">Freelancer</option><option value="business">Business Owner</option><option value="fitness">Fitness & Wellness</option><option value="blank">Start from blank</option></select><button type="button" class="ghost" id="applyTemplateBtn">Use suggestions</button></div><p class="template-hint">Suggestions are a starting point. You can edit, remove or add any activity.</p></div><div id="timetable"></div>
+ <div class="row" style="margin-top:14px"><button class="primary" id="editTimetableBtn">Create my timetable</button><button class="ghost hidden" id="addTaskBtn">+ Add activity</button><button class="primary hidden" id="saveTimetableBtn">Save timetable</button><button class="ghost hidden" id="cancelTimetableBtn">Cancel</button></div>
  <p class="small" id="timetableMessage"></p>
 </div>
 <div class="card"><span class="card-cat">🐾</span><h2 id="checkTitle">Daily Checklist ✓</h2><p class="small">Complete your activities and track your progress.</p><div id="checklist"></div><div id="status"></div></div>
@@ -124,16 +129,13 @@ const firebaseConfig = {
 };
 
 const appFirebase = initializeApp(firebaseConfig);
-// In-memory persistence means a fresh page/browser session must log in again.
 const auth = initializeAuth(appFirebase, { persistence: inMemoryPersistence });
 const db = getFirestore(appFirebase);
 
-const routine=[
- ["05:30 AM","Wake up"],["05:30–05:50 AM","Meditation 🧘"],["05:50–06:30 AM","Workout 🏋️"],["06:30–07:30 AM","Breakfast & Get Ready"],["07:30–09:30 AM","A/L Study 📚"],["09:30–10:00 AM","Break"],["10:00 AM–12:00 PM","A/L Study 📚"],["12:00–01:00 PM","Lunch & Rest"],["01:00–02:00 PM","English Learning 🇬🇧"],["02:00–03:30 PM","A/L Study 📚"],["03:30–04:00 PM","Break"],["04:00–05:30 PM","Martial Arts 🥋"],["05:30–06:30 PM","Shower & Dinner"],["06:30–08:00 PM","BIA Brand 🐍"],["08:00–08:30 PM","A/L Revision ✍️"],["08:30–09:00 PM","Meditation & Relax"],["09:00 PM","Sleep 🌙"]
-];
+// No shared/default timetable. Every account starts with an empty personal timetable.
 const goals=["Wake up on time","Morning Meditation","Workout","A/L Study – Session 1","A/L Study – Session 2","English Learning","A/L Study – Session 3","Martial Arts","BIA Brand Work","A/L Revision","Evening Meditation","Sleep on time"];
 const $=id=>document.getElementById(id);
-let user=null,selectedDate=localDateKey(new Date()),monthView=selectedDate.startsWith("2027-")?Number(selectedDate.slice(5,7))-1:0,completed=[],reflectionText="",personalRoutine=routine.map(x=>[...x]),editingRoutine=false,authBusy=false;
+let user=null,selectedDate=localDateKey(new Date()),monthView=selectedDate.startsWith("2027-")?Number(selectedDate.slice(5,7))-1:0,completed=[],reflectionText="",personalRoutine=[],editingRoutine=false,authBusy=false;
 function localDateKey(d){return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`}
 function parseKey(k){const [y,m,d]=k.split("-").map(Number);return new Date(y,m-1,d)}
 function dayRef(k){if(!user)throw new Error("Please log in first.");return doc(db,"users",user.uid,"days",k)}
@@ -148,12 +150,18 @@ function validCredentials(){
 }
 function renderRoutine(){
  const el=$("timetable");el.innerHTML="";
+ if(!personalRoutine.length&&!editingRoutine){
+  const empty=document.createElement("div");empty.className="empty-routine";
+  empty.textContent="Your timetable is empty. Tap “Create my timetable” to add your first activity. 🐈‍⬛";
+  el.append(empty);
+ }
  personalRoutine.forEach(([time,name],i)=>{
   const r=document.createElement("div");r.className="task";
   if(editingRoutine){
-   const t=document.createElement("input");t.value=time;t.placeholder="Time";t.setAttribute("aria-label","Activity time");t.style.flex="0 0 37%";
-   const n=document.createElement("input");n.value=name;n.placeholder="Activity";n.setAttribute("aria-label","Activity name");n.style.flex="1";
-   const del=document.createElement("button");del.textContent="×";del.className="danger";del.title="Remove activity";
+   r.classList.add("routine-editor-row");
+   const t=document.createElement("input");t.value=time;t.placeholder="e.g. 08:00 AM";t.setAttribute("aria-label","Activity time");
+   const n=document.createElement("input");n.value=name;n.placeholder="Activity name";n.setAttribute("aria-label","Activity name");
+   const del=document.createElement("button");del.textContent="×";del.className="danger";del.title="Remove activity";del.setAttribute("aria-label","Remove activity");
    t.addEventListener("input",()=>personalRoutine[i][0]=t.value);
    n.addEventListener("input",()=>personalRoutine[i][1]=n.value);
    del.addEventListener("click",()=>{personalRoutine.splice(i,1);renderRoutine()});
@@ -164,32 +172,57 @@ function renderRoutine(){
   }
   el.append(r);
  });
+ $("editTimetableBtn").textContent=personalRoutine.length?"Edit my timetable":"Create my timetable";
  $("editTimetableBtn").classList.toggle("hidden",editingRoutine);
  $("addTaskBtn").classList.toggle("hidden",!editingRoutine);
  $("saveTimetableBtn").classList.toggle("hidden",!editingRoutine);
  $("cancelTimetableBtn").classList.toggle("hidden",!editingRoutine);
+ updateTemplateArea();
 }
+const timetableTemplates={
+ student:[["06:00 AM","Wake up & get ready"],["07:00 AM","Breakfast"],["08:00 AM","Study session 1"],["10:00 AM","Short break"],["10:30 AM","Study session 2"],["01:00 PM","Lunch & rest"],["02:00 PM","Assignments / revision"],["04:00 PM","Exercise or walk"],["06:00 PM","English practice"],["08:00 PM","Review today's lessons"],["10:00 PM","Prepare for sleep"]],
+ university:[["06:30 AM","Wake up & morning routine"],["08:00 AM","Classes / lectures"],["12:00 PM","Lunch"],["01:00 PM","Study / library"],["03:00 PM","Assignments / projects"],["05:00 PM","Break & exercise"],["07:00 PM","Revision"],["09:00 PM","Plan tomorrow"]],
+ office:[["06:00 AM","Wake up & get ready"],["07:00 AM","Breakfast / commute"],["09:00 AM","Work session 1"],["11:00 AM","Short break"],["01:00 PM","Lunch"],["02:00 PM","Work session 2"],["05:30 PM","Finish work / commute"],["07:00 PM","Personal time"],["09:30 PM","Prepare for tomorrow"]],
+ freelancer:[["07:00 AM","Morning routine"],["08:00 AM","Plan priorities"],["09:00 AM","Deep work session 1"],["11:00 AM","Break"],["11:30 AM","Client work"],["01:00 PM","Lunch"],["02:00 PM","Deep work session 2"],["04:00 PM","Learning / skill building"],["06:00 PM","Admin & messages"],["08:00 PM","Relax"]],
+ business:[["06:00 AM","Morning routine"],["07:00 AM","Plan business priorities"],["08:00 AM","Orders & customer messages"],["10:00 AM","Product / service work"],["01:00 PM","Lunch"],["02:00 PM","Marketing & content"],["04:00 PM","Finance / inventory"],["06:00 PM","Review business progress"],["08:00 PM","Personal time"]],
+ fitness:[["06:00 AM","Wake up & hydrate"],["06:30 AM","Workout / yoga"],["07:30 AM","Breakfast"],["09:00 AM","Work / study"],["01:00 PM","Lunch"],["03:00 PM","Walk / movement break"],["06:00 PM","Stretching"],["07:00 PM","Prepare healthy dinner"],["09:30 PM","Relax & sleep routine"]],
+ blank:[]
+};
+function updateTemplateArea(){$("templateArea").classList.toggle("hidden",!editingRoutine)}
+function applySelectedTemplate(){const key=$("templateSelect").value;if(!key){$("timetableMessage").textContent="Please choose a template first.";return}if(personalRoutine.length&&!confirm("Replace the activities currently in the editor with this template?"))return;personalRoutine=timetableTemplates[key].map(x=>[...x]);renderRoutine();$("timetableMessage").textContent=key==="blank"?"Blank timetable ready. Add your own activities.":"Suggested activities added. Edit them to match your day."}
+async function loadWeeklyProgress(){
+ const base=parseKey(selectedDate);const monday=new Date(base);const day=(monday.getDay()+6)%7;monday.setDate(monday.getDate()-day);
+ let total=0,daysWithProgress=0,daysRead=0;
+ const reads=[];
+ for(let i=0;i<7;i++){const d=new Date(monday);d.setDate(monday.getDate()+i);const key=localDateKey(d);if(key.slice(0,4)!=="2027" && key>"2027-12-31")continue;reads.push(getDoc(dayRef(key)).then(snap=>({snap,key})).catch(()=>({snap:null,key})));}
+ const results=await Promise.all(reads);
+ for(const {snap} of results){if(!snap||!snap.exists())continue;const done=Array.isArray(snap.data().completed)?snap.data().completed.length:0;const pct=Math.min(100,Math.round(done/goals.length*100));total+=pct;daysRead++;if(done>0)daysWithProgress++;}
+ const average=daysRead?Math.round(total/7):0;
+ $("weekPercent").textContent=average+"%";$("weekBar").style.width=average+"%";$("weekDays").textContent=daysWithProgress+" / 7";$("weekDaysBar").style.width=(daysWithProgress/7*100)+"%";
+ $("progressNote").textContent=daysRead?`Based on ${daysRead} saved day(s) in the week of ${monday.toLocaleDateString("en-US",{month:"short",day:"numeric"})}.`:`No completed activities saved for this week yet. Start checking off your daily goals!`;
+}
+
 async function loadPersonalRoutine(){
  try{
   const snap=await getDoc(dayRef("_settings"));
-  if(snap.exists()&&Array.isArray(snap.data().timetable))personalRoutine=snap.data().timetable;
-  else personalRoutine=routine.map(x=>[...x]);
- }catch(e){personalRoutine=routine.map(x=>[...x]);$("timetableMessage").textContent="Could not load your saved timetable: "+e.message}
- renderRoutine();
+  personalRoutine=snap.exists()&&Array.isArray(snap.data().timetable)
+    ?snap.data().timetable.map(x=>[String(x[0]??""),String(x[1]??"")]):[];
+ }catch(e){personalRoutine=[];$("timetableMessage").textContent="Could not load your saved timetable: "+e.message}
+ editingRoutine=false;renderRoutine();
 }
 async function savePersonalRoutine(){
  const cleaned=personalRoutine.map(x=>[String(x[0]||"").trim(),String(x[1]||"").trim()]).filter(x=>x[0]&&x[1]);
- if(!cleaned.length){$("timetableMessage").textContent="Please keep at least one activity.";return}
  try{
   await setDoc(dayRef("_settings"),{timetable:cleaned,updatedAt:new Date().toISOString()},{merge:true});
-  personalRoutine=cleaned;editingRoutine=false;renderRoutine();$("timetableMessage").textContent="Your personal timetable is saved to your account ✓";
+  personalRoutine=cleaned;editingRoutine=false;renderRoutine();
+  $("timetableMessage").textContent=cleaned.length?"Your personal timetable is saved to your account ✓":"Your timetable is now empty. You can add activities whenever you like.";
  }catch(e){$("timetableMessage").textContent="Save failed: "+e.message}
 }
 async function loadDay(k){
  selectedDate=k;completed=[];reflectionText="";$("checkTitle").textContent=`Daily Checklist · ${k}`;$("savedMessage").textContent="";$("status").textContent="Loading day...";
  try{const snap=await getDoc(dayRef(k));if(snap.exists()){const data=snap.data();completed=Array.isArray(data.completed)?data.completed:[];reflectionText=data.reflection||""}}
  catch(e){$("status").textContent="Could not load data: "+e.message}
- renderChecklist();$("reflection").value=reflectionText;$("selectedDateLabel").textContent="Selected date: "+parseKey(k).toLocaleDateString("en-US",{weekday:"long",year:"numeric",month:"long",day:"numeric"});renderCalendar();updateProgress();$("status").textContent="Changes save automatically to your account.";
+ renderChecklist();$("reflection").value=reflectionText;$("selectedDateLabel").textContent="Selected date: "+parseKey(k).toLocaleDateString("en-US",{weekday:"long",year:"numeric",month:"long",day:"numeric"});renderCalendar();updateProgress();await loadWeeklyProgress();$("status").textContent="Changes save automatically to your account.";
 }
 async function persistDay(){
  if(!user)return;$("status").textContent="Saving...";
@@ -202,7 +235,7 @@ function renderChecklist(){
   const row=document.createElement("label");row.className="task";
   const input=document.createElement("input");input.type="checkbox";input.checked=completed.includes(i);
   const span=document.createElement("span");span.textContent=g;
-  input.addEventListener("change",async()=>{completed=input.checked?[...new Set([...completed,i])]:completed.filter(x=>x!==i);updateProgress();await persistDay()});
+  input.addEventListener("change",async()=>{completed=input.checked?[...new Set([...completed,i])]:completed.filter(x=>x!==i);updateProgress();await persistDay();await loadWeeklyProgress()});
   row.append(input,span);el.append(row);
  });
 }
@@ -236,10 +269,11 @@ function scheduleMidnight(){
  setTimeout(()=>{updateCountdown();renderCalendar();if(selectedDate===localDateKey(new Date()))loadDay(selectedDate);scheduleMidnight()},Math.max(1000,next-now));
 }
 
-$("editTimetableBtn").addEventListener("click",()=>{editingRoutine=true;renderRoutine();$("timetableMessage").textContent="Edit the time and activity fields below."});
-$("addTaskBtn").addEventListener("click",()=>{personalRoutine.push(["New time","New activity"]);renderRoutine()});
+$("editTimetableBtn").addEventListener("click",()=>{editingRoutine=true;renderRoutine();$("timetableMessage").textContent="Add your activities below. Enter a time and an activity name for each row."});
+$("addTaskBtn").addEventListener("click",()=>{personalRoutine.push(["",""]);renderRoutine();const inputs=$("timetable").querySelectorAll("input");if(inputs.length)inputs[inputs.length-1].focus()});
 $("cancelTimetableBtn").addEventListener("click",async()=>{editingRoutine=false;await loadPersonalRoutine();$("timetableMessage").textContent="Changes cancelled."});
 $("saveTimetableBtn").addEventListener("click",savePersonalRoutine);
+$("applyTemplateBtn").addEventListener("click",applySelectedTemplate);
 
 $("loginBtn").addEventListener("click",async()=>{
  if(authBusy)return;const credentials=validCredentials();if(!credentials)return;
@@ -261,9 +295,8 @@ $("calendarNav").addEventListener("click",()=>{showPage("calendar");renderCalend
 $("prevMonth").addEventListener("click",()=>{monthView=Math.max(0,monthView-1);renderCalendar()});
 $("nextMonth").addEventListener("click",()=>{monthView=Math.min(11,monthView+1);renderCalendar()});
 $("saveReflectionBtn").addEventListener("click",async()=>{reflectionText=$("reflection").value;await persistDay();$("savedMessage").textContent="Reflection saved ✓"});
-$("resetBtn").addEventListener("click",async()=>{if(confirm("Reset the selected date's checklist and reflection?")){completed=[];reflectionText="";$("reflection").value="";renderChecklist();updateProgress();await persistDay();$("savedMessage").textContent="Selected day reset."}});
+$("resetBtn").addEventListener("click",async()=>{if(confirm("Reset the selected date's checklist and reflection?")){completed=[];reflectionText="";$("reflection").value="";renderChecklist();updateProgress();await persistDay();await loadWeeklyProgress();$("savedMessage").textContent="Selected day reset."}});
 
-// Keep the dashboard hidden until Firebase confirms a signed-in user.
 onAuthStateChanged(auth,async u=>{
  user=u;
  if(u){
