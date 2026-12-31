@@ -22,6 +22,7 @@ h1{font-size:28px;letter-spacing:1px}h2{font-size:19px;margin-bottom:15px}h3{fon
 .task input{width:19px;height:19px;accent-color:var(--purple);flex-shrink:0}.task span{flex:1;font-size:14px}.task input:checked+span{text-decoration:line-through;color:#777487}
 .time{font-size:11px;color:var(--muted);min-width:112px}
 button{border:1px solid #51446d;background:#28223a;color:white;padding:11px 15px;border-radius:10px;font-weight:600;cursor:pointer}
+button:disabled{opacity:.55;cursor:not-allowed}
 button:active{opacity:.7}.primary{background:linear-gradient(120deg,#7955b8,#a45b9b);border:0}.danger{background:#48242d;border-color:#70404b}.ghost{background:#191925;border-color:var(--line)}
 input,textarea{font:14px Arial;color:var(--text);background:#0e0e16;border:1px solid #383648;border-radius:10px;padding:12px;width:100%;outline:none}
 input:focus,textarea:focus{border-color:var(--purple)}textarea{min-height:90px;resize:vertical}
@@ -39,6 +40,7 @@ input:focus,textarea:focus{border-color:var(--purple)}textarea{min-height:90px;r
 .count-num{font-size:clamp(30px,7vw,46px);font-weight:800;color:var(--purple);letter-spacing:1px}
 .footer{text-align:center;padding:18px;color:#777387;font-size:11px}
 #status{font-size:12px;color:var(--green);min-height:18px;margin-top:8px}
+#authMessage{min-height:20px;color:var(--pink)}
 @media(max-width:520px){body{padding:14px 10px 35px}h1{font-size:23px}.card{padding:15px}.time{min-width:90px;font-size:10px}.task span{font-size:12px}.day{min-height:39px}.calendar-grid{gap:4px}}
 </style>
 </head>
@@ -48,15 +50,17 @@ input:focus,textarea:focus{border-color:var(--purple)}textarea{min-height:90px;r
   <div class="cat">🐈‍⬛ 🌙</div>
   <h1>MY 2027</h1>
   <p class="subtitle">YOUR GOALS. YOUR DISCIPLINE. YOUR FUTURE.</p>
-  <h2 style="margin-top:22px">Welcome back</h2>
-  <label class="small" for="email">Email</label><input id="email" type="email" autocomplete="email" placeholder="Enter your email">
-  <label class="small" for="password">Password</label><input id="password" type="password" autocomplete="current-password" placeholder="At least 6 characters">
+  <h2 style="margin-top:22px">Welcome</h2>
+  <label class="small" for="email">Email</label>
+  <input id="email" type="email" autocomplete="username" placeholder="Enter your email" required>
+  <label class="small" for="password">Password</label>
+  <input id="password" type="password" autocomplete="current-password" placeholder="At least 6 characters" minlength="6" required>
   <div class="row" style="margin-top:8px">
-   <button class="primary" id="loginBtn">Log in</button>
-   <button class="ghost" id="signupBtn">Create account</button>
+   <button class="primary" id="loginBtn" type="button">Log in</button>
+   <button class="ghost" id="signupBtn" type="button">Create account</button>
   </div>
-  <p class="small">Create an account once, then log in to access your saved tracker.</p>
-  <p id="authMessage" class="small"></p>
+  <p class="small">Create an account once. Log in with the same email and password whenever you return.</p>
+  <p id="authMessage" class="small" role="status" aria-live="polite"></p>
  </div>
 </div>
 
@@ -74,7 +78,6 @@ input:focus,textarea:focus{border-color:var(--purple)}textarea{min-height:90px;r
  <div class="progress"><div class="bar" id="bar"></div></div>
  <p class="small" id="message">Start your day. Make it count.</p>
 </div>
-
 <div class="card"><span class="card-cat">📚</span><h2>My Personal Timetable</h2>
  <p class="small">Change the times and activities to fit your own routine. Your timetable is private to your account.</p>
  <div id="timetable"></div>
@@ -90,24 +93,24 @@ input:focus,textarea:focus{border-color:var(--purple)}textarea{min-height:90px;r
  <span class="card-cat">🐈‍⬛ 📅</span><h2>2027 Calendar</h2>
  <div class="calendar-head"><button class="ghost" id="prevMonth">‹</button><div class="month-title" id="monthTitle"></div><button class="ghost" id="nextMonth">›</button></div>
  <div class="calendar-grid" id="calendar"></div>
- <p class="calendar-note">A date gets an automatic strike-through after that date has ended at 12:00 AM (midnight). The current date is never crossed out. Tap a date to view or update its checklist.</p>
+ <p class="calendar-note">A date gets an automatic strike-through after that date has ended at midnight. The current date is never crossed out. Tap a date to view or update its checklist.</p>
  <div class="small" id="selectedDateLabel" style="margin-top:12px"></div>
 </div>
-
 <div class="card">
  <span class="card-cat">🌙</span><h2>2027 Year-End Countdown</h2>
  <div class="countdown"><div><div class="count-num" id="daysLeft">365</div><div class="small">days until 2028</div></div><div class="cat">🐈‍⬛ ✨</div></div>
  <p class="small" id="countdownNote">Counting down to January 1, 2028.</p>
 </div>
-
-
 </section>
 <div class="footer">SMALL STEPS EVERY DAY. BIG DREAMS FOR TOMORROW. 🦋</div>
 </div>
 
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
-import { getAuth, onAuthStateChanged, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+import {
+  initializeAuth, inMemoryPersistence, onAuthStateChanged,
+  createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut
+} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 import { getFirestore, doc, getDoc, setDoc } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 
 const firebaseConfig = {
@@ -119,18 +122,30 @@ const firebaseConfig = {
  appId: "1:827887877793:web:be6744b25ec301ff99bae0",
  measurementId: "G-Z2QKD0ER6C"
 };
-const appFirebase=initializeApp(firebaseConfig),auth=getAuth(appFirebase),db=getFirestore(appFirebase);
+
+const appFirebase = initializeApp(firebaseConfig);
+// In-memory persistence means a fresh page/browser session must log in again.
+const auth = initializeAuth(appFirebase, { persistence: inMemoryPersistence });
+const db = getFirestore(appFirebase);
+
 const routine=[
  ["05:30 AM","Wake up"],["05:30–05:50 AM","Meditation 🧘"],["05:50–06:30 AM","Workout 🏋️"],["06:30–07:30 AM","Breakfast & Get Ready"],["07:30–09:30 AM","A/L Study 📚"],["09:30–10:00 AM","Break"],["10:00 AM–12:00 PM","A/L Study 📚"],["12:00–01:00 PM","Lunch & Rest"],["01:00–02:00 PM","English Learning 🇬🇧"],["02:00–03:30 PM","A/L Study 📚"],["03:30–04:00 PM","Break"],["04:00–05:30 PM","Martial Arts 🥋"],["05:30–06:30 PM","Shower & Dinner"],["06:30–08:00 PM","BIA Brand 🐍"],["08:00–08:30 PM","A/L Revision ✍️"],["08:30–09:00 PM","Meditation & Relax"],["09:00 PM","Sleep 🌙"]
 ];
 const goals=["Wake up on time","Morning Meditation","Workout","A/L Study – Session 1","A/L Study – Session 2","English Learning","A/L Study – Session 3","Martial Arts","BIA Brand Work","A/L Revision","Evening Meditation","Sleep on time"];
 const $=id=>document.getElementById(id);
-let user=null,selectedDate=localDateKey(new Date()),monthView=0,completed=[],reflectionText="",loading=false,personalRoutine=routine.map(x=>[...x]),editingRoutine=false;
+let user=null,selectedDate=localDateKey(new Date()),monthView=selectedDate.startsWith("2027-")?Number(selectedDate.slice(5,7))-1:0,completed=[],reflectionText="",personalRoutine=routine.map(x=>[...x]),editingRoutine=false,authBusy=false;
 function localDateKey(d){return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`}
 function parseKey(k){const [y,m,d]=k.split("-").map(Number);return new Date(y,m-1,d)}
-function escapeText(s){return String(s??"")}
-function dayRef(k){return doc(db,"users",user.uid,"days",k)}
-function setStatus(t){$("status").textContent=t}
+function dayRef(k){if(!user)throw new Error("Please log in first.");return doc(db,"users",user.uid,"days",k)}
+function authMessage(t){$("authMessage").textContent=t}
+function setAuthBusy(b){authBusy=b;$("loginBtn").disabled=b;$("signupBtn").disabled=b}
+function validCredentials(){
+ const email=$("email").value.trim(),password=$("password").value;
+ if(!email||!password){authMessage("Please enter both your email and password.");return null}
+ if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){authMessage("Please enter a valid email address.");return null}
+ if(password.length<6){authMessage("Password must contain at least 6 characters.");return null}
+ return {email,password};
+}
 function renderRoutine(){
  const el=$("timetable");el.innerHTML="";
  personalRoutine.forEach(([time,name],i)=>{
@@ -171,41 +186,96 @@ async function savePersonalRoutine(){
  }catch(e){$("timetableMessage").textContent="Save failed: "+e.message}
 }
 async function loadDay(k){
- selectedDate=k;completed=[];reflectionText="";$("checkTitle").textContent=`Daily Checklist · ${k}`;$("savedMessage").textContent="";setStatus("Loading day...");
+ selectedDate=k;completed=[];reflectionText="";$("checkTitle").textContent=`Daily Checklist · ${k}`;$("savedMessage").textContent="";$("status").textContent="Loading day...";
  try{const snap=await getDoc(dayRef(k));if(snap.exists()){const data=snap.data();completed=Array.isArray(data.completed)?data.completed:[];reflectionText=data.reflection||""}}
- catch(e){setStatus("Could not load data: "+e.message)}
- renderChecklist();$("reflection").value=reflectionText;$("selectedDateLabel").textContent="Selected date: "+parseKey(k).toLocaleDateString("en-US",{weekday:"long",year:"numeric",month:"long",day:"numeric"});renderCalendar();updateProgress();setStatus("Changes save automatically to your account.");
+ catch(e){$("status").textContent="Could not load data: "+e.message}
+ renderChecklist();$("reflection").value=reflectionText;$("selectedDateLabel").textContent="Selected date: "+parseKey(k).toLocaleDateString("en-US",{weekday:"long",year:"numeric",month:"long",day:"numeric"});renderCalendar();updateProgress();$("status").textContent="Changes save automatically to your account.";
 }
 async function persistDay(){
- if(!user)return;setStatus("Saving...");
- try{await setDoc(dayRef(selectedDate),{completed,reflection:reflectionText,updatedAt:new Date().toISOString()},{merge:true});setStatus("Saved to your account ✓")}
- catch(e){setStatus("Save failed: "+e.message)}
+ if(!user)return;$("status").textContent="Saving...";
+ try{await setDoc(dayRef(selectedDate),{completed,reflection:reflectionText,updatedAt:new Date().toISOString()},{merge:true});$("status").textContent="Saved to your account ✓"}
+ catch(e){$("status").textContent="Save failed: "+e.message}
 }
-function renderChecklist(){const el=$("checklist");el.innerHTML="";goals.forEach((g,i)=>{const row=document.createElement("label");row.className="task";const input=document.createElement("input");input.type="checkbox";input.checked=completed.includes(i);const span=document.createElement("span");span.textContent=g;input.addEventListener("change",async()=>{completed=input.checked?[...new Set([...completed,i])]:completed.filter(x=>x!==i);updateProgress();await persistDay()});row.append(input,span);el.append(row)})}
-function updateProgress(){const n=completed.length,p=Math.round(n/goals.length*100);$("count").textContent=`${n} / ${goals.length} completed`;$("percent").textContent=p+"%";$("bar").style.width=p+"%";$("message").textContent=p===100?"Amazing! You completed today's goals! 🎉":p>=50?"You're doing great. Keep going! 💪":"Start your day. Make it count."}
+function renderChecklist(){
+ const el=$("checklist");el.innerHTML="";
+ goals.forEach((g,i)=>{
+  const row=document.createElement("label");row.className="task";
+  const input=document.createElement("input");input.type="checkbox";input.checked=completed.includes(i);
+  const span=document.createElement("span");span.textContent=g;
+  input.addEventListener("change",async()=>{completed=input.checked?[...new Set([...completed,i])]:completed.filter(x=>x!==i);updateProgress();await persistDay()});
+  row.append(input,span);el.append(row);
+ });
+}
+function updateProgress(){
+ const n=completed.length,p=Math.round(n/goals.length*100);
+ $("count").textContent=`${n} / ${goals.length} completed`;$("percent").textContent=p+"%";$("bar").style.width=p+"%";
+ $("message").textContent=p===100?"Amazing! You completed today's goals! 🎉":p>=50?"You're doing great. Keep going! 💪":"Start your day. Make it count.";
+}
 function renderCalendar(){
- const y=2027,m=monthView,first=new Date(y,m,1),days=new Date(y,m+1,0).getDate(),offset=first.getDay(),today=localDateKey(new Date()),grid=$("calendar");grid.innerHTML="";$("monthTitle").textContent=first.toLocaleDateString("en-US",{month:"long",year:"numeric"});
+ const y=2027,m=monthView,first=new Date(y,m,1),days=new Date(y,m+1,0).getDate(),offset=first.getDay(),today=localDateKey(new Date()),grid=$("calendar");
+ grid.innerHTML="";$("monthTitle").textContent=first.toLocaleDateString("en-US",{month:"long",year:"numeric"});
  ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"].forEach(w=>{const e=document.createElement("div");e.className="weekday";e.textContent=w;grid.append(e)});
  for(let i=0;i<offset;i++){const e=document.createElement("div");e.className="day empty";grid.append(e)}
- for(let d=1;d<=days;d++){const key=`2027-${String(m+1).padStart(2,"0")}-${String(d).padStart(2,"0")}`,past=key<today,b=document.createElement("button");b.className="day"+(past?" past":"")+(key===today?" today":"")+(key===selectedDate?" selected":"");b.textContent=d;if(past){const mark=document.createElement("span");mark.className="mark";mark.textContent="×";b.append(mark)}b.title=past?"Date ended":"Select date";b.addEventListener("click",async()=>{await loadDay(key);showPage("home")});grid.append(b)}
+ for(let d=1;d<=days;d++){
+  const key=`2027-${String(m+1).padStart(2,"0")}-${String(d).padStart(2,"0")}`,past=key<today,b=document.createElement("button");
+  b.className="day"+(past?" past":"")+(key===today?" today":"")+(key===selectedDate?" selected":"");b.textContent=d;
+  if(past){const mark=document.createElement("span");mark.className="mark";mark.textContent="×";b.append(mark)}
+  b.title=past?"Date ended":"Select date";b.addEventListener("click",async()=>{await loadDay(key);showPage("home")});grid.append(b);
+ }
 }
-function updateCountdown(){const now=new Date(),end=new Date(2028,0,1),startToday=new Date(now.getFullYear(),now.getMonth(),now.getDate()),days=Math.max(0,Math.ceil((end-startToday)/86400000));$("daysLeft").textContent=days;$("countdownNote").textContent=days===0?"2027 has ended. Welcome to 2028!":"Days remaining until January 1, 2028."}
-function showPage(which){const home=which==="home";$("homePage").classList.toggle("hidden",!home);$("calendarPage").classList.toggle("hidden",home);$("homeNav").classList.toggle("active",home);$("calendarNav").classList.toggle("active",!home)}
-function scheduleMidnight(){const now=new Date(),next=new Date(now.getFullYear(),now.getMonth(),now.getDate()+1,0,0,1),delay=next-now;setTimeout(()=>{updateCountdown();renderCalendar();if(selectedDate===localDateKey(new Date()))loadDay(selectedDate);scheduleMidnight()},Math.max(1000,delay))}
+function updateCountdown(){
+ const now=new Date(),end=new Date(2028,0,1),startToday=new Date(now.getFullYear(),now.getMonth(),now.getDate()),days=Math.max(0,Math.ceil((end-startToday)/86400000));
+ $("daysLeft").textContent=days;$("countdownNote").textContent=days===0?"2027 has ended. Welcome to 2028!":"Days remaining until January 1, 2028.";
+}
+function showPage(which){
+ const home=which==="home";$("homePage").classList.toggle("hidden",!home);$("calendarPage").classList.toggle("hidden",home);
+ $("homeNav").classList.toggle("active",home);$("calendarNav").classList.toggle("active",!home);
+}
+function scheduleMidnight(){
+ const now=new Date(),next=new Date(now.getFullYear(),now.getMonth(),now.getDate()+1,0,0,1);
+ setTimeout(()=>{updateCountdown();renderCalendar();if(selectedDate===localDateKey(new Date()))loadDay(selectedDate);scheduleMidnight()},Math.max(1000,next-now));
+}
+
 $("editTimetableBtn").addEventListener("click",()=>{editingRoutine=true;renderRoutine();$("timetableMessage").textContent="Edit the time and activity fields below."});
 $("addTaskBtn").addEventListener("click",()=>{personalRoutine.push(["New time","New activity"]);renderRoutine()});
 $("cancelTimetableBtn").addEventListener("click",async()=>{editingRoutine=false;await loadPersonalRoutine();$("timetableMessage").textContent="Changes cancelled."});
 $("saveTimetableBtn").addEventListener("click",savePersonalRoutine);
-$("loginBtn").addEventListener("click",async()=>{try{await signInWithEmailAndPassword(auth,$("email").value.trim(),$("password").value);$("authMessage").textContent=""}catch(e){$("authMessage").textContent=e.message}});
-$("signupBtn").addEventListener("click",async()=>{try{await createUserWithEmailAndPassword(auth,$("email").value.trim(),$("password").value);$("authMessage").textContent=""}catch(e){$("authMessage").textContent=e.message}});
-$("logoutBtn").addEventListener("click",()=>signOut(auth));
+
+$("loginBtn").addEventListener("click",async()=>{
+ if(authBusy)return;const credentials=validCredentials();if(!credentials)return;
+ try{setAuthBusy(true);authMessage("Logging in...");await signInWithEmailAndPassword(auth,credentials.email,credentials.password);authMessage("")}
+ catch(e){authMessage(e.code==="auth/invalid-credential"?"Incorrect email or password.":e.code==="auth/too-many-requests"?"Too many attempts. Please try again later.":e.message)}
+ finally{setAuthBusy(false)}
+});
+$("signupBtn").addEventListener("click",async()=>{
+ if(authBusy)return;const credentials=validCredentials();if(!credentials)return;
+ try{setAuthBusy(true);authMessage("Creating your account...");await createUserWithEmailAndPassword(auth,credentials.email,credentials.password);authMessage("")}
+ catch(e){authMessage(e.code==="auth/email-already-in-use"?"This email already has an account. Please log in.":e.code==="auth/weak-password"?"Please choose a stronger password (at least 6 characters).":e.message)}
+ finally{setAuthBusy(false)}
+});
+$("password").addEventListener("keydown",e=>{if(e.key==="Enter")$("loginBtn").click()});
+$("logoutBtn").addEventListener("click",async()=>{try{await signOut(auth)}catch(e){alert("Could not log out: "+e.message)}});
+
 $("homeNav").addEventListener("click",()=>showPage("home"));
 $("calendarNav").addEventListener("click",()=>{showPage("calendar");renderCalendar();updateCountdown()});
 $("prevMonth").addEventListener("click",()=>{monthView=Math.max(0,monthView-1);renderCalendar()});
 $("nextMonth").addEventListener("click",()=>{monthView=Math.min(11,monthView+1);renderCalendar()});
 $("saveReflectionBtn").addEventListener("click",async()=>{reflectionText=$("reflection").value;await persistDay();$("savedMessage").textContent="Reflection saved ✓"});
 $("resetBtn").addEventListener("click",async()=>{if(confirm("Reset the selected date's checklist and reflection?")){completed=[];reflectionText="";$("reflection").value="";renderChecklist();updateProgress();await persistDay();$("savedMessage").textContent="Selected day reset."}});
-onAuthStateChanged(auth,async u=>{user=u;if(u){$("authScreen").classList.add("hidden");$("app").classList.remove("hidden");$("dateLabel").textContent=new Date().toLocaleDateString("en-US",{weekday:"long",year:"numeric",month:"long",day:"numeric"});monthView=selectedDate.startsWith("2027-")?Number(selectedDate.slice(5,7))-1:0;renderCalendar();updateCountdown();await loadPersonalRoutine();await loadDay(selectedDate);scheduleMidnight()}else{$("app").classList.add("hidden");$("authScreen").classList.remove("hidden")}});
+
+// Keep the dashboard hidden until Firebase confirms a signed-in user.
+onAuthStateChanged(auth,async u=>{
+ user=u;
+ if(u){
+  $("authScreen").classList.add("hidden");$("app").classList.remove("hidden");
+  $("dateLabel").textContent=new Date().toLocaleDateString("en-US",{weekday:"long",year:"numeric",month:"long",day:"numeric"});
+  monthView=selectedDate.startsWith("2027-")?Number(selectedDate.slice(5,7))-1:0;
+  renderCalendar();updateCountdown();await loadPersonalRoutine();await loadDay(selectedDate);scheduleMidnight();
+ }else{
+  $("app").classList.add("hidden");$("authScreen").classList.remove("hidden");
+  $("email").value="";$("password").value="";authMessage("");
+ }
+});
 </script>
 </body>
 </html>
