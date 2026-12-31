@@ -9,7 +9,7 @@
 </style></head>
 <body>
 <div id="app"><main class="shell">
-<header class="top"><div><div class="brand">🐈‍⬛ MY <span>2027</span></div><div class="sub small">A little progress every day.</div></div><div class="actions"><span class="pill" id="clock">--:--</span></div></header>
+<header class="top"><div><div class="brand">🐈‍⬛ MY <span>2027</span></div><div class="sub small">A little progress every day.</div></div><div class="actions"><button class="btn" id="backBtn" type="button">← Back</button><span class="pill" id="clock">--:--</span></div></header>
 <nav class="nav" id="topnav"></nav><section id="page"><div class="card">🐈‍⬛ Loading your 2027 space...</div></section>
 </main><nav class="bottom" id="bottomnav"></nav></div>
 <script type="module">
@@ -19,7 +19,7 @@ import{getFirestore,doc,getDoc,setDoc}from"https://www.gstatic.com/firebasejs/10
 const firebaseConfig={apiKey:"AIzaSyBKFZM2FcM9T05qcEgidcpge4rZC8n972I",authDomain:"my-2027-tracker-47315.firebaseapp.com",projectId:"my-2027-tracker-47315",storageBucket:"my-2027-tracker-47315.firebasestorage.app",messagingSenderId:"827887877793",appId:"1:827887877793:web:be6744b25ec301ff99bae0",measurementId:"G-Z2QKD0ER6C"};
 const fb=initializeApp(firebaseConfig),auth=getAuth(fb),db=getFirestore(fb),$=id=>document.getElementById(id);
 const today=()=>{let d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`};
-let user=null,profile={name:""},routine=[],days={},habits=[],goals=[],notes={},reminders=[],expenses=[],income=[],focus={},moods={},page="Home",selected=today(),month=new Date().getMonth(),year=2027;
+let user=null,profile={name:""},routine=[],days={},habits=[],goals=[],notes={},reminders=[],expenses=[],income=[],focus={},moods={},page="Home",previousPage="Home",selected=today(),month=new Date().getMonth(),year=2027;
 const pages=["Home","Calendar","Progress","Goals","Habits","Journal","Mood","Money","Reminders","Profile"];
 const path=()=>doc(db,"users",user.uid,"days","_workspace");
 function esc(s){return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
@@ -28,7 +28,7 @@ async function save(){try{await setDoc(path(),{profile,routine,days,habits,goals
 async function load(){let s=await getDoc(path());if(s.exists()){let d=s.data();profile=d.profile||profile;routine=d.routine||[];days=d.days||{};habits=d.habits||[];goals=d.goals||[];notes=d.notes||{};reminders=d.reminders||[];expenses=d.expenses||[];income=d.income||[];focus=d.focus||{};moods=d.moods||{}}render()}
 function dayData(d=selected){return days[d]||{tasks:routine.map(x=>x.task),done:[],reflection:""}}
 function pct(d){let x=dayData(d);return x.tasks.length?Math.round(x.done.length/x.tasks.length*100):0}
-function nav(){let symbols=["⌂","▦","▥","◇","✧","☾","♡","＄","♧","⚙"];let html=pages.map((p,i)=>`<button class="${page===p?'active':''}" data-page="${p}">${symbols[i]} ${p}</button>`).join("");$("topnav").innerHTML=html;$("bottomnav").innerHTML=pages.slice(0,5).map((p,i)=>`<button class="${page===p?'active':''}" data-page="${p}"><b>${symbols[i]}</b>${p}</button>`).join("");document.querySelectorAll("[data-page]").forEach(b=>b.onclick=()=>{page=b.dataset.page;render()})}
+function nav(){let symbols=["⌂","▦","▥","◇","✧","☾","♡","＄","♧","⚙"];let html=pages.map((p,i)=>`<button class="${page===p?'active':''}" data-page="${p}">${symbols[i]} ${p}</button>`).join("");$("topnav").innerHTML=html;$("bottomnav").innerHTML=pages.slice(0,5).map((p,i)=>`<button class="${page===p?'active':''}" data-page="${p}"><b>${symbols[i]}</b>${p}</button>`).join("");document.querySelectorAll("[data-page]").forEach(b=>b.onclick=()=>{if(b.dataset.page!==page)previousPage=page;page=b.dataset.page;render()});$("backBtn").onclick=()=>{page=previousPage||"Home";previousPage="Home";render()}}
 function render(){nav();let p=$("page");({Home:home,Calendar:calendar,Progress:progress,Goals:()=>listPage(p,"Goals",goals,"goal"),Habits:()=>habitPage(p),Journal:()=>journal(p),Mood:()=>moodPage(p),Money:()=>moneyPage(p),Reminders:()=>reminderPage(p),Profile:()=>profilePage(p)})[page]?.(p)}
 function home(p){let x=dayData(),percent=pct(),todayFocus=focus[selected]||"";p.innerHTML=`<div class="grid">
 <div class="card span8"><div class="row"><div><div class="cat">🐈‍⬛ ✨</div><p class="sub">${new Date().toLocaleDateString(undefined,{weekday:"long",month:"long",day:"numeric",year:"numeric"})}</p><h1>Welcome back${profile.name?", "+esc(profile.name):""}!</h1><p class="quote">“Small steps still move you forward.”</p></div><div class="cat">🌙</div></div><div class="row"><b>Today's progress</b><strong>${percent}%</strong></div><div class="progress"><i style="width:${percent}%"></i></div><span class="muted small">${x.done.length} of ${x.tasks.length} activities completed</span></div>
