@@ -13,20 +13,54 @@ const VOICE_OUT_KEY = "my2027_apk_luka_voice_out_v1";
 const VOICE_LANG_KEY = "my2027_apk_luka_voice_lang_v1";
 
 const SINHALA_UNICODE_RE = /[\u0D80-\u0DFF]/;
-const SINGLISH_WORDS_RE =
-  /\b(kohomada|mata|wathura|karanna|oyata|mahansi|duka|salli|viyadam|mathak|wada|hari|naha|nae|ane|ammo|oya|mama|puluwan|baha|heta|ada|subha|lassana|podi|ekak|danna|kanna|bonna|nida|ganna|yanna|enna|kiyan|kiyanna|balanna|onna|meka|eka|mage|oyage|hoda|hondai|ayubo|ayubowan|sthuthi|bohoma)\b/i;
+
+// Covers standard Singlish, w/v & t/th spelling variants, and SMS/chat vowel-dropped Sri Lankan Singlish!
+const SINGLISH_STRONG_RE =
+  /\b(kohomada|khmada|kohomd|khmd|mokada|mokakda|mokkd|mkd|wathura|watura|wathur|karanna|krnna|karamu|krmu|karanawa|krnw|karanne|krnne|oyata|oyt|oyage|oyg|mahansi|mahansii|nidimatha|nidimathai|nidaganna|kammali|kammeli|badagini|badaginii|salli|viyadam|wiyadam|viyadama|wiyadama|adayam|mathak|matak|puluwan|plwn|pulwn|thiyenawa|thiyenwa|tiyenawa|tynw|naha|nahe|nehe|nane|ayubo|ayubowan|sthuthi|bohoma|lassana|lassanai|hondai|hodai|hodatama|amarui|amaru|machan|mchn|machn|mcn|ayyo|aiyo|aiyoo|ayiyoo|elakiri|supiri|patta|sirawata|pissuda|pissu|dukai|sathutui|satutui|tharaha|taraha|bayai|ikmanata|ikmnt|hamadama|kalagunaya|ingrisi|kiyanna|kynna|balanna|blnna|denna|dnna|danna|ganna|gnna|yanna|ynna|enna|enwa|innawa|inwa|karala|krla|ekathu|witharai|witarai|thamai|tamai|newei|nemei|mokuth|mukuth|hariyata|hondata|lassanata)\b/i;
+
+const SINGLISH_SOFT_RE =
+  /\b(mata|mt|mta|duka|wada|weda|hari|hri|nae|ane|anee|aneee|ammo|ammoo|oya|mama|baha|heta|ada|adath|hetath|iye|iyeth|subha|podi|ekak|ekk|kanna|bonna|nida|kiyan|onna|meka|eka|mage|hoda|bn|bng|ela|maru|shok|shoi|nikan|paw|ehema|ehma|mehema|mhma|ithin|itin|nisa|wage|wge|tikak|tkk|godak|gdk|thawa|tawa|passe|psse|aluth|alut|parana|wela|welaa|giya|awa|kamak|kmk|epaa|epa|oni|oone|ona|sira|aththa|atta|boru|welawa|welawe|dawasa|dawas|hitha|hithata|langa|ekka|oww|kisi)\b/i;
+
+const BROKEN_ENGLISH_HINT_RE =
+  /\b(i\s+(?:am\s+)?very\s+tired|no\s+mood|my\s+head\s+(?:is\s+)?pain|yesterday\s+i\s+go|i\s+am\s+agree|return\s+back|discuss\s+about|more\s+better|(?:he|she|it)\s+don'?t|i\s+didn'?t\s+(?:went|ate|saw|did|came)|i\s+(?:tired|sad|happy|busy|hungry|stressed|bored)|do\s+a?\s*mistake|how\s+to\s+say|english\s+walin)\b/i;
 
 /**
- * Pure language detector: returns "si" for Sinhala script or Singlish, otherwise "en".
+ * Rich multi-style language profiler:
+ * Recognizes Sinhala Unicode, standard Singlish, phonetic/SMS Singlish (`khmd`, `mkd`, `watura`, `wiyadam`, `mt`, `bn`),
+ * broken English, and standard English without false positives on ordinary English words.
+ */
+export function detectLanguageProfile(text) {
+  const s = String(text || "").trim();
+  if (!s) return { lang: "en", style: "english", isSinglish: false, isBrokenEnglish: false };
+
+  if (SINHALA_UNICODE_RE.test(s)) {
+    return { lang: "si", style: "sinhala", isSinglish: false, isBrokenEnglish: false };
+  }
+
+  const strongMatches = s.match(new RegExp(SINGLISH_STRONG_RE.source, "gi")) || [];
+  const softMatches = s.match(new RegExp(SINGLISH_SOFT_RE.source, "gi")) || [];
+  const wordCount = s.split(/\s+/).filter(Boolean).length;
+  const broken = BROKEN_ENGLISH_HINT_RE.test(s);
+
+  // Even 1 strong Singlish/SMS token (e.g. "khmd luka", "watura", "wiyadam 500") or 2+ mixed tokens -> Singlish ("si")!
+  const singlishScore = strongMatches.length * 2 + softMatches.length;
+  if (singlishScore >= 2 || (softMatches.length === 1 && wordCount <= 3)) {
+    return { lang: "si", style: "singlish", isSinglish: true, isBrokenEnglish: broken };
+  }
+
+  return {
+    lang: "en",
+    style: broken ? "broken_english" : "english",
+    isSinglish: false,
+    isBrokenEnglish: broken,
+  };
+}
+
+/**
+ * Pure language detector: returns "si" for Sinhala script or any Singlish dialect/SMS style, otherwise "en".
  */
 export function detectUserLanguage(text) {
-  const s = String(text || "").trim();
-  if (!s) return "en";
-  if (SINHALA_UNICODE_RE.test(s)) return "si";
-  const matches = s.match(new RegExp(SINGLISH_WORDS_RE.source, "gi"));
-  if (matches && matches.length >= 2) return "si";
-  if (matches && matches.length === 1 && s.split(/\s+/).length <= 4) return "si";
-  return "en";
+  return detectLanguageProfile(text).lang;
 }
 
 /**

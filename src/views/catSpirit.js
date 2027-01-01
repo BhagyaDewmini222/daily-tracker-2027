@@ -14,6 +14,14 @@
 
 import { decideNextAction, getDaySummary, sortGoals } from "../domain/algorithms.js";
 import {
+  ENGLISH_COACH_STRATEGIES,
+  computeEnglishCoachRank,
+  cycleRoleplayScenario,
+  getEnglishCoachProfile,
+  runOfflineEnglishCoach,
+  saveEnglishCoachProfile,
+} from "../domain/lukaEnglishCoach.js";
+import {
   askLukaBrain,
   generateLukaBeastCalmLine,
   generateLukaBeastLine,
@@ -1526,9 +1534,12 @@ export class BlackCatSpirit {
     this.chatReply = res;
     if (res.emotion) this.setEmotion(res.emotion, 4500);
     this.celebrate();
-    this.speak(res.reply, {
+    const bubbleText = res.englishTip?.native
+      ? `${res.reply} ✨ Try saying: "${res.englishTip.native}"`
+      : res.reply;
+    this.speak(bubbleText, {
       decision: res.decision || null,
-      duration: 7500,
+      duration: res.englishTip ? 9500 : 7500,
       trackIgnore: false,
       speakAloud: true,
       speechLang: res.lang,
@@ -1880,6 +1891,8 @@ export class BlackCatSpirit {
     const isApk = isNativeAndroidApk();
     const voiceLang = getVoiceInputLang();
     const voiceOn = isLukaVoiceOutputEnabled();
+    const coach = isApk ? getEnglishCoachProfile() : null;
+    const coachRank = coach ? computeEnglishCoachRank(coach.xp) : null;
 
     this.popoverEl.innerHTML = `
       <div class="spirit-panel-head">
@@ -1899,7 +1912,7 @@ export class BlackCatSpirit {
       <div class="xs muted" style="margin-bottom:8px">
         ${
           isApk
-            ? "Talk/type in English or සිංහල · Hold 1s to move · Ignore 5m = Wild Beast!"
+            ? "English, Singlish & සිංහල · Spoken English Coach · Hold 1s to move"
             : "Rub Luka to pet · Hold 1s &amp; drag to move · Double-tap for menu · Ignore 1m = Wild Beast!"
         }
       </div>
@@ -1910,13 +1923,37 @@ export class BlackCatSpirit {
               <button type="button" class="btn small primary" data-spirit-voice style="flex:1">🎤 ${this.isListeningVoice ? "Listening…" : "Speak to Luka"}</button>
               <button type="button" class="btn small" data-spirit-lang title="Switch voice language">${voiceLang === "si-LK" ? "සිංහල" : "EN"}</button>
               <button type="button" class="btn small ghost" data-spirit-tts title="Toggle Luka cute cat voice">${voiceOn ? "🔊" : "🔇"}</button>
+            </div>
+            <div class="luka-coach-strip">
+              <div class="row" style="gap:6px;margin-bottom:6px">
+                <button type="button" class="quick-chip ${coach.enabled ? "coach-on" : ""}" data-coach-toggle>
+                  🎓 Coach: ${coach.enabled ? "ON" : "OFF"}
+                </button>
+                <span class="xs text-accent tabular" style="font-weight:700">${esc(coachRank.title)} · ${coach.xp} XP</span>
+              </div>
+              ${
+                coach.enabled
+                  ? `<div class="mobile-snap-strip" style="margin-top:0">
+                      ${ENGLISH_COACH_STRATEGIES.map(
+                        (st) =>
+                          `<button type="button" class="quick-chip snap-chip ${coach.strategy === st.id ? "coach-pill-active" : ""}" data-coach-mode="${st.id}" title="${esc(st.shortDesc)}">${esc(st.label)}</button>`
+                      ).join("")}
+                    </div>`
+                  : ""
+              }
             </div>`
           : ""
       }
 
       <form id="askLukaForm" class="actions" style="margin-bottom:10px;gap:6px">
         <input id="askLukaInput" class="field" style="flex:1;min-height:36px;padding:6px 10px" placeholder="${
-          isApk ? "Ask or command Luka (English / සිංහල)…" : "Ask Luka anything (plan, mood, budget, advice)…"
+          isApk
+            ? coach?.enabled && coach.strategy === "bridge"
+              ? "Type Singlish/Sinhala -> Smooth English…"
+              : coach?.enabled && coach.strategy === "roleplay"
+                ? "Reply in character (broken English OK!)…"
+                : "Ask, command, or practice English / Singlish…"
+            : "Ask Luka anything (plan, mood, budget, advice)…"
         }" maxlength="220" ${this.chatThinking ? "disabled" : ""}>
         <button type="submit" class="btn small primary" ${this.chatThinking ? "disabled" : ""}>${this.chatThinking ? "…" : "Ask"}</button>
       </form>
@@ -1933,6 +1970,27 @@ export class BlackCatSpirit {
                 ${this.chatReply.poweredBy === "nvidia-ai" ? `<span class="xs text-ok" style="font-weight:700">NVIDIA AI</span>` : ""}
               </div>
               <div class="xs" style="margin-top:3px;line-height:1.45">${esc(this.chatReply.reply)}</div>
+              ${
+                this.chatReply.englishTip?.native
+                  ? `<div class="luka-en-tip-box">
+                      <div class="xs text-warn" style="font-weight:700">🎓 Smooth English Glow-Up</div>
+                      <div class="xs" style="margin-top:2px;font-weight:700;color:var(--text-primary)">“${esc(this.chatReply.englishTip.native)}”</div>
+                      ${
+                        this.chatReply.englishTip.why
+                          ? `<div class="xs muted" style="margin-top:2px">${esc(this.chatReply.englishTip.why)}</div>`
+                          : ""
+                      }
+                      ${
+                        isApk
+                          ? `<div class="actions" style="margin-top:6px;gap:6px">
+                              <button type="button" class="btn small" data-coach-speak-tip style="flex:1">🔊 Hear &amp; Shadow</button>
+                              <button type="button" class="btn small primary" data-coach-echo-tip style="flex:1">🎤 Say It Back</button>
+                            </div>`
+                          : ""
+                      }
+                    </div>`
+                  : ""
+              }
               ${
                 this.chatReply.decision
                   ? `<button type="button" class="btn small primary" data-reply-act style="margin-top:7px">${esc(
@@ -1995,6 +2053,42 @@ export class BlackCatSpirit {
     this.popoverEl.querySelector("[data-spirit-tts]")?.addEventListener("click", () => {
       setLukaVoiceOutputEnabled(!isLukaVoiceOutputEnabled());
       this.renderPopover();
+    });
+    this.popoverEl.querySelector("[data-coach-toggle]")?.addEventListener("click", () => {
+      const cur = getEnglishCoachProfile();
+      saveEnglishCoachProfile({ enabled: !cur.enabled });
+      this.renderPopover();
+      this.positionPopover();
+    });
+    this.popoverEl.querySelectorAll("[data-coach-mode]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const mode = btn.dataset.coachMode;
+        if (mode === "roleplay") {
+          cycleRoleplayScenario();
+        } else {
+          saveEnglishCoachProfile({ enabled: true, strategy: mode });
+        }
+        if (mode === "shadow" || mode === "roleplay" || mode === "vocab") {
+          const drill = runOfflineEnglishCoach(mode, "en", mode);
+          if (drill) {
+            this.chatReply = { ...drill, lang: "en", poweredBy: "local" };
+            if (drill.englishTip?.drill || drill.reply) {
+              speakLukaCatVoice(drill.englishTip?.drill || drill.reply, { lang: "en-US" });
+            }
+          }
+        }
+        this.renderPopover();
+        this.positionPopover();
+      });
+    });
+    this.popoverEl.querySelector("[data-coach-speak-tip]")?.addEventListener("click", () => {
+      const phrase = this.chatReply?.englishTip?.drill || this.chatReply?.englishTip?.native;
+      if (phrase) speakLukaCatVoice(phrase, { lang: "en-US", force: true });
+    });
+    this.popoverEl.querySelector("[data-coach-echo-tip]")?.addEventListener("click", () => {
+      setVoiceInputLang("en-US");
+      this.setOpen(false);
+      this.handleVoiceCommand();
     });
     this.popoverEl.querySelector("#askLukaForm")?.addEventListener("submit", async (e) => {
       e.preventDefault();

@@ -4249,6 +4249,30 @@ html[data-perf="lite"] .cat-spirit-btn .spirit-svg {
   50% { transform: scale(1.18); }
 }
 
+/* APK-Only Spoken English Trainer Strip & Glow-Up Card inside Luka Menu */
+.luka-coach-strip {
+  margin-bottom: 9px;
+  padding: 8px 9px;
+  border-radius: 10px;
+  background: rgba(24, 9, 44, 0.78);
+  border: 1px solid rgba(192, 132, 252, 0.32);
+}
+
+.luka-coach-strip .coach-on,
+.luka-coach-strip .coach-pill-active {
+  background: linear-gradient(135deg, rgba(147, 51, 234, 0.42), rgba(232, 121, 249, 0.25));
+  border-color: rgba(232, 121, 249, 0.72);
+  color: #ffffff;
+}
+
+.luka-en-tip-box {
+  margin-top: 8px;
+  padding: 8px 9px;
+  border-radius: 8px;
+  background: rgba(38, 14, 68, 0.72);
+  border: 1px solid rgba(251, 191, 36, 0.45);
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

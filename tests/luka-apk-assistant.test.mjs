@@ -4,6 +4,16 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { AppStore } from "../src/core/store.js";
+import {
+  buildEnglishCoachPromptAddon,
+  computeEnglishCoachRank,
+  cycleRoleplayScenario,
+  detectBrokenEnglishIssue,
+  getEnglishCoachProfile,
+  recordEnglishPractice,
+  runOfflineEnglishCoach,
+  saveEnglishCoachProfile,
+} from "../src/domain/lukaEnglishCoach.js";
 import { APK_AI_CONFIG } from "../src/services/apkRuntimeConfig.js";
 import {
   executeLukaAgentAction,
@@ -18,6 +28,7 @@ import {
   setSavedApkNvidiaKey,
 } from "../src/services/lukaNvidiaAi.js";
 import {
+  detectLanguageProfile,
   detectUserLanguage,
   sanitizeForCatSpeech,
   speakLukaCatVoice,
@@ -259,4 +270,91 @@ test("APK 5: Proactive Mistake & Anomaly Watcher + Android Manifest Voice Permis
   assert.ok(manifest.includes("android.permission.RECORD_AUDIO"));
   assert.ok(manifest.includes("android.speech.RecognitionService"));
   assert.ok(manifest.includes("android.intent.action.TTS_SERVICE"));
+});
+
+test("APK 6: Multi-Style Singlish (SMS/Phonetic/Variants) + Broken English Detection & Command Parser", () => {
+  globalThis.localStorage = createMemoryStorage();
+
+  // Diverse Sri Lankan Singlish styles all detected cleanly as "si" / singlish
+  const singlishSamples = [
+    "khmd luka",
+    "mkd krnne bn",
+    "mt ada godak kammali",
+    "watura ekk dnna",
+    "ada 500k wiyadam una lunch walata",
+    "10 min passe matak krnna study",
+    "ayyo mt nidimathai mchn",
+    "patta elakiri luka",
+  ];
+  for (const sample of singlishSamples) {
+    const prof = detectLanguageProfile(sample);
+    assert.equal(prof.lang, "si", `Expected "${sample}" to detect as Sinhala/Singlish`);
+    assert.equal(prof.isSinglish, true);
+  }
+
+  // Zero false positives on ordinary English sentences
+  for (const en of ["Add one quick task for tomorrow", "I need to go to the gym now", "Open money please"]) {
+    assert.equal(detectLanguageProfile(en).lang, "en", `Expected "${en}" to stay English`);
+  }
+
+  // Broken English detection
+  const broken = detectLanguageProfile("i very tired today no mood work");
+  assert.equal(broken.lang, "en");
+  assert.equal(broken.isBrokenEnglish, true);
+
+  // Broken English + diverse Singlish commands work even offline!
+  assert.equal(parseLocalVoiceOrTextCommand("task add study chemistry")?.type, "add_quick_task");
+  assert.equal(parseLocalVoiceOrTextCommand("weda ekk dnna biology notes")?.type, "add_quick_task");
+  assert.equal(parseLocalVoiceOrTextCommand("watura ekk dnna")?.type, "add_water");
+  assert.equal(parseLocalVoiceOrTextCommand("water +1")?.type, "add_water");
+  assert.equal(parseLocalVoiceOrTextCommand("500 spent food")?.amount, 500);
+  assert.equal(parseLocalVoiceOrTextCommand("ada 750k wiyadam una lunch")?.amount, 750);
+  assert.equal(parseLocalVoiceOrTextCommand("10 min passe matak krnna call mom")?.inMinutes, 10);
+});
+
+test("APK 7: Funny Modern Spoken English Trainer (Glow-Up, Shadow, Roleplay, Bridge, Vocab & AI JSON)", async () => {
+  globalThis.localStorage = createMemoryStorage();
+  clearLukaAiHistory();
+
+  // 1. Broken English -> Gentle Native Glow-Up
+  const issue = detectBrokenEnglishIssue("my head is paining today");
+  assert.ok(issue);
+  assert.match(issue.native, /headache/i);
+
+  // 2. Singlish -> Natural Spoken English Bridge
+  const bridged = runOfflineEnglishCoach("how to say ada mata godak kammali in english", "si", "bridge");
+  assert.ok(bridged?.englishTip?.native);
+  assert.match(bridged.englishTip.native, /lazy|motivation/i);
+
+  // 3. Shadowing Drill, Modern Vocab & Roleplay cycle
+  const shadow = runOfflineEnglishCoach("shadow drill", "en", "shadow");
+  assert.ok(shadow?.englishTip?.drill);
+  const vocab = runOfflineEnglishCoach("vocab", "en", "vocab");
+  assert.ok(vocab?.englishTip?.native);
+  const scene1 = cycleRoleplayScenario();
+  const rp = runOfflineEnglishCoach("roleplay", "en", "roleplay");
+  assert.ok(rp.reply.includes(scene1.title));
+
+  // 4. Fluency XP & Rank progression
+  saveEnglishCoachProfile({ xp: 0, phrasesLearned: 0, streakDays: 0, enabled: true, strategy: "glowup" });
+  assert.equal(computeEnglishCoachRank(0).level, 1);
+  recordEnglishPractice(30);
+  assert.equal(computeEnglishCoachRank(getEnglishCoachProfile().xp).level, 2);
+
+  // 5. NVIDIA AI System Prompt includes Spoken English Trainer rules + parses `englishTip` JSON cleanly!
+  const promptAddon = buildEnglishCoachPromptAddon("i very tired today", "en");
+  assert.match(promptAddon, /SPOKEN ENGLISH TRAINER SKILL/);
+  const parsedTip = parseLukaAiJsonResponse(
+    JSON.stringify({
+      reply: "Aww take a 5-min cat nap queen! 🐾",
+      emotion: "comfort",
+      action: { type: "none" },
+      englishTip: {
+        native: "I'm totally wiped out today.",
+        why: "'Wiped out' sounds way more natural than 'very tired'!",
+        drill: "I'm totally wiped out today.",
+      },
+    })
+  );
+  assert.equal(parsedTip.englishTip.native, "I'm totally wiped out today.");
 });

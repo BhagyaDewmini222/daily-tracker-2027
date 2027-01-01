@@ -20,6 +20,14 @@ import {
   getDaySummary,
 } from "../domain/algorithms.js";
 import { computeFullIntelligenceSnapshot } from "../domain/intelligence.js";
+import {
+  buildEnglishCoachPromptAddon,
+  detectBrokenEnglishIssue,
+  getEnglishCoachProfile,
+  isEnglishCoachingRequest,
+  recordEnglishPractice,
+  runOfflineEnglishCoach,
+} from "../domain/lukaEnglishCoach.js";
 import { askLukaBrain } from "../domain/minaBrain.js";
 import { todayKey } from "../utils/date.js";
 import { formatLKR } from "../utils/format.js";
@@ -28,7 +36,7 @@ import {
   executeLukaAgentAction,
   parseLocalVoiceOrTextCommand,
 } from "./lukaAgentActions.js";
-import { detectUserLanguage } from "./lukaVoice.js";
+import { detectLanguageProfile } from "./lukaVoice.js";
 import { isNativeAndroidApk } from "./nativeAndroid.js";
 
 export const NVIDIA_CHAT_URL = "https://integrate.api.nvidia.com/v1/chat/completions";
@@ -117,7 +125,7 @@ export function isLukaNvidiaAiReady(win = typeof window !== "undefined" ? window
   return key.startsWith("nvapi-") && key.length > 20;
 }
 
-export function buildLukaAiSystemPrompt(state, ui, now = new Date(), userLang = "en") {
+export function buildLukaAiSystemPrompt(state, ui, now = new Date(), userLang = "en", userText = "") {
   const today = ui?.today || todayKey(now);
   const sum = getDaySummary(state, today, today);
   const arcane = computeArcaneScore(state, today, today);
@@ -130,6 +138,7 @@ export function buildLukaAiSystemPrompt(state, ui, now = new Date(), userLang = 
     ui?.weather?.status === "ready" && ui.weather.data
       ? `${ui.weather.data.tempC}°C ${ui.weather.data.description}${ui.weather.data.city ? ` in ${ui.weather.data.city}` : ""}`
       : "unknown";
+  const coachAddon = buildEnglishCoachPromptAddon(userText, userLang);
 
   const contextLines = [
     `User: ${name} | Local time: ${now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} | Date: ${today} | Active page: ${ui?.page || "Home"}`,
@@ -143,19 +152,19 @@ export function buildLukaAiSystemPrompt(state, ui, now = new Date(), userLang = 
   ];
 
   return [
-    "You are LUKA, a secretly brilliant, clever hidden personal assistant disguised as a silly, playful, jokey, affectionate, slightly chaotic black witch-cat familiar inside the MY 2027 Android app.",
+    "You are LUKA, a secretly brilliant, clever hidden personal assistant + funny modern Spoken English Trainer disguised as a silly, playful, jokey, affectionate, slightly chaotic black witch-cat familiar inside the MY 2027 Android app.",
     "PERSONALITY:",
     "- Act like a lovable silly fool (teasing, playful cat logic, goofy jokes), YET quietly give razor-sharp, emotionally intelligent, deeply caring, never-give-up help.",
-    "- Understand the user's true feelings & unspoken desire behind what they say. Comfort them warmly if sad/stressed/tired.",
+    "- Understand the user's true feelings & unspoken desire behind what they say — EVEN IF they type broken English, typos, missing verbs, mixed Sinhala+English, or abbreviated SMS Singlish (like 'khmd', 'mkd krnne', 'mt ada kammali bn', 'watura ekk dnna', '500k wiyadam una').",
     "",
     "LANGUAGE RULE (CRITICAL):",
     userLang === "si"
-      ? "- The user spoke/wrote in SINHALA or Singlish! Reply ONLY in natural, warm, cute Sri Lankan SINHALA Unicode script (සිංහල)! Example tone: 'අනේ ඔයා නම් සුපිරි! ටිකක් විවේක අරන් වතුර වීදුරුවක් බොන්න — ලූකා හැමවෙලේම ඔයා ළඟ ඉන්නවා! 💜🐾'"
-      : "- The user spoke/wrote in ENGLISH! Reply ONLY in natural, witty, warm ENGLISH!",
-    "- Keep reply strictly 1 to 2 short, punchy sentences (max 220 characters). Never write essays or bullet lists.",
+      ? "- The user spoke/wrote in SINHALA or Singlish (including informal SMS Singlish)! Reply in natural, warm, cute Sri Lankan SINHALA Unicode script (සිංහල)! Example tone: 'අනේ ඔයා නම් සුපිරි! ටිකක් විවේක අරන් වතුර වීදුරුවක් බොන්න — ලූකා හැමවෙලේම ඔයා ළඟ ඉන්නවා! 💜🐾'"
+      : "- The user spoke/wrote in ENGLISH (standard or broken English)! Reply in natural, witty, warm modern spoken ENGLISH!",
+    "- Keep `reply` strictly 1 to 2 short, punchy sentences (max 220 characters). Never write essays or bullet lists.",
     "",
     "APP CONTROL ACTIONS (RETURN STRICT JSON ONLY):",
-    'Always respond with valid JSON matching: {"reply":"<1-2 short sentences>","emotion":"giggle|comfort|friendly|purring|bothering","action":{"type":"none"}}',
+    'Always respond with valid JSON matching: {"reply":"<1-2 short sentences>","emotion":"giggle|comfort|friendly|purring|bothering","action":{"type":"none"},"englishTip":null}',
     "If the user wants to DO something in the app, set `action` to one of:",
     '- {"type":"add_quick_task","text":"..."}',
     '- {"type":"complete_task","query":"..."}',
@@ -171,6 +180,7 @@ export function buildLukaAiSystemPrompt(state, ui, now = new Date(), userLang = 
     '- {"type":"add_timetable_row","time":"08:00 AM","task":"..."}',
     '- {"type":"bring_carryover"} | {"type":"refresh_weather"} | {"type":"undo"} | {"type":"sleep_luka"}',
     '- {"type":"navigate","page":"Home|Calendar|Progress|Habits|Goals|Journal|Mood|Money|Reminders|Profile"}',
+    coachAddon,
     "",
     "LIVE USER CONTEXT:",
     ...contextLines,
@@ -193,10 +203,19 @@ export function parseLukaAiJsonResponse(rawContent) {
     try {
       const obj = JSON.parse(str);
       if (obj && typeof obj.reply === "string") {
+        let englishTip = null;
+        if (obj.englishTip && typeof obj.englishTip === "object" && obj.englishTip.native) {
+          englishTip = {
+            native: String(obj.englishTip.native).replace(/\s+/g, " ").trim().slice(0, 180),
+            why: String(obj.englishTip.why || "").replace(/\s+/g, " ").trim().slice(0, 160),
+            drill: String(obj.englishTip.drill || obj.englishTip.native).replace(/\s+/g, " ").trim().slice(0, 160),
+          };
+        }
         return {
           reply: obj.reply.replace(/\s+/g, " ").trim().slice(0, 260),
           emotion: obj.emotion || "giggle",
           action: obj.action && typeof obj.action === "object" ? obj.action : { type: "none" },
+          englishTip,
         };
       }
     } catch {
@@ -220,6 +239,7 @@ export function parseLukaAiJsonResponse(rawContent) {
     reply: stripped.replace(/\s+/g, " ").replace(/^["']|["']$/g, "").trim().slice(0, 260),
     emotion: "giggle",
     action: { type: "none" },
+    englishTip: null,
   };
 }
 
@@ -229,16 +249,16 @@ function buildOfflineSinhalaReply(q, state, ui, now) {
   const sum = getDaySummary(state, today, today);
   const intel = computeFullIntelligenceSnapshot(state, ui, now);
 
-  if (/(දුක|මහන්සි|පීඩන|අඬ|බැහැ|duka|mahansi|stress|tired|sad|give up)/.test(low)) {
+  if (/(දුක|මහන්සි|පීඩන|අඬ|බැහැ|duka|dukai|mahansi|kammali|kammeli|nidimatha|stress|tired|sad|give up)/.test(low)) {
     return "අනේ බය වෙන්න එපා, ටිකක් හුස්ම අරන් විවේක ගන්න — අමාරු දවස් ගෙවිලා යනවා, ලූකා හැමවෙලේම ඔයා ළඟ ඉන්නවා! 💜🐾";
   }
-  if (/(සල්ලි|මුදල්|වියදම්|salli|viyadam|money|budget)/.test(low)) {
+  if (/(සල්ලි|මුදල්|වියදම්|salli|viyadam|wiyadam|money|budget)/.test(low)) {
     return `මේ මාසේ ඉතිරිය ${formatLKR(intel.finance.currentBalance)} (ඉතිරි කිරීම ${intel.finance.savingsRate}%)! ඥානවන්ත විදිහට වියදම් බලන එක නියමයි! 💸✨`;
   }
-  if (/(වතුර|wathura|water)/.test(low)) {
+  if (/(වතුර|wathura|watura|water)/.test(low)) {
     return `අද වතුර වීදුරු ${sum.water}/${state?.profile?.waterGoal || 8} බීලා තියෙන්නේ — දැන්ම තව වීදුරුවක් බොන්න! 💧🐾`;
   }
-  if (/(කොහොමද|හලෝ|හායි|ආයුබෝවන්|kohomada|hi|hello)/.test(low)) {
+  if (/(කොහොමද|හලෝ|හායි|ආයුබෝවන්|kohomada|khmd|khmada|mkd|mokada|hi|hello)/.test(low)) {
     return `මියාව්! ලූකා නම් හොඳින් — ඔයා අද වැඩ ${sum.percent}% ඉවර කරලා තියෙන්නේ, සුපිරි! 🐾💜`;
   }
   return `ලූකා ඔයාගේ කතාව ඇහුවා! අද ප්‍රගතිය ${sum.percent}% — පොඩි පියවරක් ඉස්සරහට තියමු, අතහරින්න එපා! ✨🐾`;
@@ -257,7 +277,7 @@ async function callNvidiaApi({
     messages,
     temperature: 0.72,
     top_p: 0.9,
-    max_tokens: 220,
+    max_tokens: 300,
     stream: false,
   };
   const headers = {
@@ -318,23 +338,45 @@ export async function askLukaSmart(question, state, ui, opts = {}) {
   const store = opts.store || null;
   const spiritCtrl = opts.spiritCtrl || null;
   const qText = String(question || "").trim();
-  const lang = detectUserLanguage(qText);
+  const langProfile = detectLanguageProfile(qText);
+  const lang = langProfile.lang;
   setLastUserLanguage(lang);
 
   // Check if user issued a direct deterministic app command first (instant fallback ready!)
   const localCmd = parseLocalVoiceOrTextCommand(qText);
   const localBrain = askLukaBrain(qText, state, ui, now);
+  const coachProfile = getEnglishCoachProfile();
+  const coachWanted = coachProfile.enabled || isEnglishCoachingRequest(qText);
 
   const runOfflineOrLocal = () => {
     if (localCmd && store) {
       const exec = executeLukaAgentAction(localCmd, store, spiritCtrl);
       if (exec.executed) {
+        const brokenTip = coachWanted ? detectBrokenEnglishIssue(qText) : null;
+        if (brokenTip) recordEnglishPractice(4, now);
         return {
           reply: lang === "si" ? exec.summarySi : exec.summaryEn,
           emotion: exec.emotion || "giggle",
           decision: null,
           actionExecuted: localCmd.type,
+          englishTip: brokenTip,
           lang,
+          langStyle: langProfile.style,
+          poweredBy: "local",
+        };
+      }
+    }
+    if (coachWanted) {
+      const coached = runOfflineEnglishCoach(qText, lang, opts.coachStrategy || null);
+      if (coached) {
+        return {
+          reply: coached.reply,
+          emotion: coached.emotion || "giggle",
+          decision: null,
+          actionExecuted: null,
+          englishTip: coached.englishTip || null,
+          lang,
+          langStyle: langProfile.style,
           poweredBy: "local",
         };
       }
@@ -344,7 +386,9 @@ export async function askLukaSmart(question, state, ui, opts = {}) {
       emotion: "giggle",
       decision: localBrain.decision,
       actionExecuted: null,
+      englishTip: null,
       lang,
+      langStyle: langProfile.style,
       poweredBy: "local",
     };
   };
@@ -358,14 +402,14 @@ export async function askLukaSmart(question, state, ui, opts = {}) {
 
   const apiKey = getSavedApkNvidiaKey();
   const promptInput = qText || (lang === "si" ? "මට අදට පොඩි උපදෙසක් දෙන්න!" : "Give me a quick smart tip or silly pep talk for today!");
-  const systemPrompt = buildLukaAiSystemPrompt(state, ui, now, lang);
+  const systemPrompt = buildLukaAiSystemPrompt(state, ui, now, lang, qText);
   const messages = [
     { role: "system", content: systemPrompt },
     ...conversationHistory.slice(-10),
     { role: "user", content: promptInput },
   ];
 
-  // Prioritize Gemma 3 for natural Sinhala fluency, and Qwen 4 35B-A3B for English/Agentic commands!
+  // Prioritize Gemma 3 for natural Sinhala/Singlish fluency, and Qwen 4 35B-A3B for English/Agentic commands!
   const models =
     lang === "si"
       ? [
@@ -401,6 +445,15 @@ export async function askLukaSmart(question, state, ui, opts = {}) {
         if (exec.executed) actionExecuted = actionToRun.type;
       }
 
+      // Attach deterministic broken-English glow-up if AI omitted englishTip while Coach is ON
+      let englishTip = parsed.englishTip || null;
+      if (!englishTip && coachWanted && langProfile.isBrokenEnglish) {
+        englishTip = detectBrokenEnglishIssue(qText);
+      }
+      if (englishTip) {
+        recordEnglishPractice(6, now);
+      }
+
       conversationHistory.push({ role: "user", content: promptInput });
       conversationHistory.push({ role: "assistant", content: parsed.reply });
       while (conversationHistory.length > 12) conversationHistory.shift();
@@ -410,7 +463,9 @@ export async function askLukaSmart(question, state, ui, opts = {}) {
         emotion: parsed.emotion || "giggle",
         decision: actionExecuted ? null : localBrain.decision || decideNextAction(state, ui),
         actionExecuted,
+        englishTip,
         lang,
+        langStyle: langProfile.style,
         poweredBy: "nvidia-ai",
         model,
       };

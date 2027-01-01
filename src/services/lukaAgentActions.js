@@ -90,12 +90,17 @@ export function parseLocalVoiceOrTextCommand(rawText) {
     return { type: "refresh_weather" };
   }
 
-  // 4. Water / Hydration
+  // 4. Water / Hydration (standard + broken English + diverse Singlish: wathura / watura / water +1 / water add)
   const waterSetMatch = text.match(/(?:set water(?: to)?|water)\s+(\d{1,2})\b/i);
   if (waterSetMatch) {
     return { type: "set_water", count: Number(waterSetMatch[1]) };
   }
-  if (/(add water|drink water|drank water|\+1 water|log water|වතුර|wathura)/i.test(low) && !/(how much|left|goal|\?)/i.test(low)) {
+  if (
+    /(add water|water add|water\s*\+\s*1|drink(?:ing|ed)?\s*(?:\d+\s*)?water|drank water|drunk water|\+1 water|log water|වතුර|wathura|watura|wathur)/i.test(
+      low
+    ) &&
+    !/(how much|left|goal|\?)/i.test(low)
+  ) {
     return { type: "add_water", delta: 1 };
   }
 
@@ -104,34 +109,62 @@ export function parseLocalVoiceOrTextCommand(rawText) {
     return { type: "bring_carryover" };
   }
 
-  // 6. Add Reminder ("remind me in 30 minutes to study" / "විනාඩි 30කින් මතක් කරන්න ...")
-  const remMinMatch = text.match(/(?:remind(?: me)?|මතක් කරන්න|mathak karanna).*?(\d{1,3})\s*(?:minutes|minute|mins|min|විනාඩි|vinadi)(?:\s+(?:to|about|for))?\s*(.+)?/i);
+  // 6. Add Reminder ("remind me in 30 minutes to study" / "10 min passe matak krnna study" / "විනාඩි 30කින් මතක් කරන්න ...")
+  const remMinMatch = text.match(
+    /(?:remind(?: me)?|මතක් කරන්න|mathak\s*(?:karanna|krnna)|matak\s*(?:karanna|krnna)).*?(\d{1,3})\s*(?:minutes|minute|mins|min|විනාඩි|vinadi)(?:\s+(?:to|about|for|passe|psse))?\s*(.+)?/i
+  );
   if (remMinMatch) {
     const mins = Number(remMinMatch[1]) || 15;
     const remText = (remMinMatch[2] || text.replace(/^.*?(?:to|about)\s+/i, "") || "Quick reminder").trim();
     return { type: "add_reminder", text: remText, inMinutes: mins };
   }
-  const remSimpleMatch = text.match(/^(?:remind me to|add reminder|set reminder|මතක් කරන්න)\s+(.+)/i);
+  const remPrefixMinMatch = text.match(
+    /(\d{1,3})\s*(?:minutes|minute|mins|min|විනාඩි|vinadi)\s*(?:passe|psse|later|in)?\s*(?:mathak|matak|මතක්)\s*(?:karanna|krnna|කරන්න)\s*(.+)?/i
+  );
+  if (remPrefixMinMatch) {
+    return {
+      type: "add_reminder",
+      text: (remPrefixMinMatch[2] || "Quick reminder").trim(),
+      inMinutes: Number(remPrefixMinMatch[1]) || 15,
+    };
+  }
+  const remSimpleMatch = text.match(
+    /^(?:remind(?: me)?(?: to)?|add reminder|set reminder|මතක් කරන්න|mathak\s*(?:karanna|krnna)|matak\s*(?:karanna|krnna))\s+(.+)/i
+  );
   if (remSimpleMatch) {
     return { type: "add_reminder", text: remSimpleMatch[1].trim(), inMinutes: 30 };
   }
 
-  // 7. Add Money Transaction ("add expense 500 coffee" / "spent 1200 on lunch" / "earned 5000 freelance")
-  const expMatch = text.match(/(?:add expense|spent|paid|expense|වියදම|වියදම්|viyadam)[^\d]*(\d+(?:\.\d{1,2})?)\s*(?:rs\.?|lkr|rupees?|රුපියල්)?\s*(?:on|for)?\s*(.*)/i);
+  // 7. Add Money Transaction (standard + broken English "500 spent food" + Singlish "500k wiyadam una lunch" / "wiyadam 500")
+  const expMatch = text.match(
+    /(?:add expense|spent|spend|paid|cost|expense|වියදම|වියදම්|viyadam|wiyadam|viyadama|wiyadama)[^\d]*(\d+(?:\.\d{1,2})?)\s*k?\s*(?:rs\.?|lkr|rupees?|රුපියල්)?\s*(?:on|for|walata)?\s*(.*)/i
+  );
   if (expMatch) {
     const amount = Number(expMatch[1]);
-    const desc = (expMatch[2] || "Quick expense").trim() || "Quick expense";
+    const desc = (expMatch[2] || "Quick expense").replace(/^(?:una|wuna|wela)\s+/i, "").trim() || "Quick expense";
     if (amount > 0) return { type: "add_transaction", txType: "expense", amount, desc };
   }
-  const incMatch = text.match(/(?:add income|earned|received|income|ආදායම|ආදායම්|adayam)[^\d]*(\d+(?:\.\d{1,2})?)\s*(?:rs\.?|lkr|rupees?|රුපියල්)?\s*(?:from|for)?\s*(.*)/i);
+  const expAmountFirst = text.match(
+    /(?:ada\s+|today\s+)?(?:rs\.?|lkr)?\s*(\d+(?:\.\d{1,2})?)\s*(?:k|rs\.?|lkr|rupees?)?\s*(?:spent|spend|paid|cost|viyadam|wiyadam)\s*(?:una|wuna|on|for)?\s*(.*)/i
+  );
+  if (expAmountFirst) {
+    const amount = Number(expAmountFirst[1]);
+    const desc = (expAmountFirst[2] || "Quick expense").replace(/\b(walata|una|wuna)\b/gi, "").trim() || "Quick expense";
+    if (amount > 0) return { type: "add_transaction", txType: "expense", amount, desc };
+  }
+  const incMatch = text.match(
+    /(?:add income|earned|received|got salary|income|ආදායම|ආදායම්|adayam)[^\d]*(\d+(?:\.\d{1,2})?)\s*(?:rs\.?|lkr|rupees?|රුපියල්)?\s*(?:from|for)?\s*(.*)/i
+  );
   if (incMatch) {
     const amount = Number(incMatch[1]);
     const desc = (incMatch[2] || "Income").trim() || "Income";
     if (amount > 0) return { type: "add_transaction", txType: "income", amount, desc };
   }
 
-  // 8. Add Quick Task ("add task buy milk", "todo finish chapter 2", "වැඩක් දාන්න ...")
-  const taskMatch = text.match(/^(?:add(?: a)?(?: quick)? task|add todo|new task|add to my tasks|වැඩක් දාන්න|ටාස්ක් එකක් දාන්න|task ekak danna)\s*[:\-]?\s*(.+)/i);
+  // 8. Add Quick Task (standard + broken English "task add study" + diverse Singlish "weda ekk dnna ...", "wada ekak danna ...")
+  const taskMatch = text.match(
+    /^(?:add(?: a)?(?: quick)? task|task add|add todo|todo add|new task|add to my tasks|වැඩක් දාන්න|ටාස්ක් එකක් දාන්න|(?:task|wada|weda)\s+(?:ekak|ekk)\s+(?:danna|dnna))\s*[:\-]?\s*(.+)/i
+  );
   if (taskMatch) {
     return { type: "add_quick_task", text: taskMatch[1].trim() };
   }
@@ -166,8 +199,8 @@ export function parseLocalVoiceOrTextCommand(rawText) {
     return { type: "add_journal", text: jourMatch[1].trim() };
   }
 
-  // 14. Log Mood ("log mood happy", "set mood stressed")
-  const moodMatch = text.match(/^(?:log mood|set mood|my mood is)\s+(.+)/i);
+  // 14. Log Mood ("log mood happy", "set mood stressed", "mood tired", broken English "i tired" / Singlish "mt mahansi")
+  const moodMatch = text.match(/^(?:log mood|set mood|my mood is|mood)\s+(.+)/i);
   if (moodMatch) {
     return { type: "set_mood", mood: normalizeMood(moodMatch[1]) };
   }
