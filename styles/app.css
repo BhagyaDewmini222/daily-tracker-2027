@@ -4440,27 +4440,96 @@ html[data-perf="lite"] .cat-spirit-btn .spirit-svg {
   100% { transform: translateY(0) scale(1); }
 }
 
-/* Live Chat Bubbles inside Luka Menu */
+/* Live ChatGPT / Gemini-Style Chat Bubbles & Fullscreen Sheet inside Luka */
+.spirit-popover.luka-chat-fullscreen {
+  position: fixed;
+  inset: max(10px, env(safe-area-inset-top)) 10px max(10px, env(safe-area-inset-bottom)) 10px;
+  width: auto !important;
+  max-height: none;
+  display: flex;
+  flex-direction: column;
+  z-index: 95;
+}
+
 .luka-live-chat {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  max-height: 165px;
+  gap: 7px;
+  max-height: 190px;
   overflow-y: auto;
   overscroll-behavior-y: contain;
   margin-bottom: 8px;
-  padding: 6px;
+  padding: 8px;
   border-radius: 10px;
-  background: rgba(13, 5, 26, 0.72);
-  border: 1px solid rgba(168, 85, 247, 0.28);
+  background: rgba(13, 5, 26, 0.78);
+  border: 1px solid rgba(168, 85, 247, 0.3);
+}
+
+.luka-live-chat-tall {
+  flex: 1;
+  max-height: none;
+  min-height: 240px;
+}
+
+.luka-chat-welcome {
+  padding: 4px 2px;
+}
+
+.luka-starter-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
 .luka-msg {
-  padding: 7px 9px;
-  border-radius: 9px;
-  max-width: 92%;
+  padding: 8px 10px;
+  border-radius: 10px;
+  max-width: 93%;
   overflow-wrap: anywhere;
 }
+
+.luka-msg-body {
+  line-height: 1.52;
+}
+
+.luka-msg-body code {
+  background: rgba(168, 85, 247, 0.22);
+  padding: 1px 4px;
+  border-radius: 4px;
+  font-size: 0.92em;
+}
+
+.luka-msg-play {
+  border: none;
+  background: transparent;
+  color: var(--accent-300);
+  font-size: 0.78rem;
+  padding: 0 2px;
+  cursor: pointer;
+}
+
+.luka-typing-msg {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.luka-typing-dots {
+  display: inline-flex;
+  gap: 3px;
+}
+
+.luka-typing-dots i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #e879f9;
+  display: inline-block;
+  animation: lukaDotBounce 700ms ease-in-out infinite;
+}
+
+.luka-typing-dots i:nth-child(2) { animation-delay: 140ms; }
+.luka-typing-dots i:nth-child(3) { animation-delay: 280ms; }
 
 .luka-msg-user {
   align-self: flex-end;
@@ -4471,7 +4540,7 @@ html[data-perf="lite"] .cat-spirit-btn .spirit-svg {
 
 .luka-msg-ai {
   align-self: flex-start;
-  background: rgba(30, 12, 54, 0.88);
+  background: rgba(30, 12, 54, 0.9);
   border: 1px solid rgba(168, 85, 247, 0.42);
   color: var(--text-primary);
 }

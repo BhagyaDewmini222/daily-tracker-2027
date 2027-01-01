@@ -27,8 +27,10 @@ import {
 } from "../domain/minaBrain.js";
 import {
   askLukaSmart,
+  clearLukaAiHistory,
   generateLukaAiIdleThought,
   getLastUserLanguage,
+  getLukaChatHistory,
   isLukaNvidiaAiReady,
 } from "../services/lukaNvidiaAi.js";
 import {
@@ -144,6 +146,18 @@ const TASK_CHEERS = [
 
 function pickRandom(arr) {
   return arr[Math.floor(Math.random() * arr.length)];
+}
+
+/**
+ * XSS-safe lightweight Markdown renderer for Luka's Gemini/ChatGPT-style replies
+ * (escapes ALL HTML first via `esc`, then formats bold, inline code, and line breaks).
+ */
+function renderChatMarkdown(text) {
+  return esc(String(text || ""))
+    .replace(/`([^`\n]+)`/g, "<code>$1</code>")
+    .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+    .replace(/(^|\n)[-*]\s+/g, "$1• ")
+    .replace(/\n/g, "<br>");
 }
 
 function playBeastChompSound(enabled) {
@@ -543,9 +557,13 @@ export class BlackCatSpirit {
     this.host = hostEl;
     this.store = store;
     this.open = false;
+    this.fullChatMode = false;
     this.oracleResult = null;
     this.chatReply = null;
-    this.chatLog = [];
+    this.chatLog = getLukaChatHistory().map((m) => ({
+      role: m.role === "assistant" ? "luka" : "user",
+      text: m.content,
+    }));
     this.chatThinking = false;
 
     // Velocity-eased real-cat roaming & 10-second catch state
@@ -1557,7 +1575,7 @@ export class BlackCatSpirit {
     const clean = String(text || "").trim();
     if (!clean) return;
     this.chatLog.push({ role, text: clean, ...meta });
-    while (this.chatLog.length > 6) this.chatLog.shift();
+    while (this.chatLog.length > 24) this.chatLog.shift();
   }
 
   /* ------------------------ APK Background Voice Handler ------------------ */
@@ -1649,9 +1667,10 @@ export class BlackCatSpirit {
     if (res.actionExecuted) this.triggerActingMotion();
     else this.celebrate();
 
+    const spokenOut = res.spoken || res.reply;
     const bubbleText = res.englishTip?.native
-      ? `${res.reply} ✨ Try saying: "${res.englishTip.native}"`
-      : res.reply;
+      ? `${spokenOut} ✨ Try saying: "${res.englishTip.native}"`
+      : spokenOut;
     this.speak(bubbleText, {
       decision: res.decision || null,
       duration: res.englishTip ? 9500 : 7500,
@@ -1967,10 +1986,17 @@ export class BlackCatSpirit {
 
   positionPopover() {
     if (!this.popoverEl) return;
+    this.popoverEl.classList.toggle("luka-chat-fullscreen", Boolean(this.fullChatMode));
+    if (this.fullChatMode) {
+      this.popoverEl.style.width = "";
+      this.popoverEl.style.left = "";
+      this.popoverEl.style.top = "";
+      return;
+    }
     const w = window.innerWidth;
     const h = window.innerHeight;
-    const panelW = Math.min(336, w - 20);
-    const panelH = this.popoverEl.offsetHeight || 390;
+    const panelW = Math.min(344, w - 20);
+    const panelH = this.popoverEl.offsetHeight || 420;
     const isMobile = w <= 640;
 
     let left = isMobile ? (w - panelW) / 2 : this.currentX - panelW + 66;
@@ -2047,29 +2073,48 @@ export class BlackCatSpirit {
     const voiceLang = isApk ? getVoiceInputLang() : "en-US";
     const coach = isApk ? getEnglishCoachProfile() : null;
     const coachRank = coach ? computeEnglishCoachRank(coach.xp) : null;
+    const visibleMessages = this.fullChatMode ? this.chatLog.slice(-20) : this.chatLog.slice(-6);
+
+    const STARTER_PROMPTS = [
+      { label: "⏰ Make Timetable", text: "Make a balanced daily study timetable for me" },
+      { label: "🔥 Add Habit & Goal", text: "Add a daily habit Read 15 mins and add a goal Learn English fluently" },
+      { label: "💸 Log Expense", text: "Log 650 LKR expense for lunch and show my Money page" },
+      { label: "🎓 Spoken English", text: "Teach me a cool modern spoken English phrase I can use today" },
+      { label: "💬 Just Chat!", text: "Hey Luka! Tell me something fun or give me life advice today" },
+    ];
 
     this.popoverEl.innerHTML = `
       <div class="spirit-panel-head">
         <div class="actions" style="gap:6px">
           ${icon("Sparkle", 15)}
-          <strong>Luka</strong>
-          ${isLukaNvidiaAiReady() ? `<span class="badge badge-ok" title="Live NVIDIA AI Active">AI</span>` : ""}
+          <strong>Luka AI</strong>
+          ${isLukaNvidiaAiReady() ? `<span class="badge badge-ok" title="550B Frontier AI Active">550B</span>` : ""}
           ${coachRank ? `<span class="badge" title="Spoken English Fluency Rank">${esc(coachRank.title)}</span>` : `<span class="badge tabular" title="Luka's affection">♥ ${affection}</span>`}
         </div>
         <div class="actions" style="gap:4px">
-          <button type="button" class="btn small" data-spirit-pet>🐾 Pet</button>
-          <button type="button" class="btn small ghost" data-spirit-mute>${sleeping ? "☀️ Wake" : "🌙 Sleep"}</button>
+          ${
+            isApk
+              ? `<button type="button" class="btn small ghost" data-chat-expand title="${this.fullChatMode ? "Compact view" : "Expand full chat"}">${this.fullChatMode ? "⤡" : "⤢"}</button>
+                 <button type="button" class="btn small ghost" data-chat-clear title="Start new chat">↺</button>`
+              : ""
+          }
+          <button type="button" class="btn small" data-spirit-pet>🐾</button>
+          <button type="button" class="btn small ghost" data-spirit-mute>${sleeping ? "☀️" : "🌙"}</button>
           <button type="button" class="btn small ghost" data-spirit-close aria-label="Close Luka menu">${icon("Close", 14)}</button>
         </div>
       </div>
 
-      <div class="xs muted" style="margin-bottom:8px">
-        ${
-          isApk
-            ? "Live AI Assistant · Text auto-detects EN / Singlish / සිංහල"
-            : "Rub Luka to pet · Hold 1s &amp; drag to move · Double-tap for menu · Ignore 1m = Wild Beast!"
-        }
-      </div>
+      ${
+        !this.fullChatMode
+          ? `<div class="xs muted" style="margin-bottom:8px">
+              ${
+                isApk
+                  ? "Ask anything OR control anything in MY 2027 · Auto EN / Singlish / සිංහල"
+                  : "Rub Luka to pet · Hold 1s &amp; drag to move · Double-tap for menu · Ignore 1m = Wild Beast!"
+              }
+            </div>`
+          : ""
+      }
 
       ${
         isApk
@@ -2084,97 +2129,157 @@ export class BlackCatSpirit {
           : ""
       }
 
-      ${
-        this.chatLog.length > 0
-          ? `<div class="luka-live-chat" id="lukaLiveChat">
-              ${this.chatLog
-                .slice(-4)
+      <div class="luka-live-chat ${this.fullChatMode ? "luka-live-chat-tall" : ""}" id="lukaLiveChat">
+        ${
+          visibleMessages.length === 0
+            ? `<div class="luka-chat-welcome">
+                <div class="xs text-accent" style="font-weight:700;margin-bottom:4px">✦ Hey! I'm Luka — talk to me like ChatGPT / Gemini!</div>
+                <div class="xs muted" style="margin-bottom:8px">Ask me any life, study, or coding question — OR tell me to create, edit, or open anything in your app!</div>
+                <div class="luka-starter-grid">
+                  ${STARTER_PROMPTS.map(
+                    (p) => `<button type="button" class="quick-chip" data-starter-prompt="${esc(p.text)}">${esc(p.label)}</button>`
+                  ).join("")}
+                </div>
+              </div>`
+            : visibleMessages
                 .map(
-                  (m) => `
+                  (m, idx) => `
                   <div class="luka-msg ${m.role === "user" ? "luka-msg-user" : "luka-msg-ai"}">
                     ${
                       m.role === "luka"
-                        ? `<div class="row" style="gap:6px;margin-bottom:2px">
+                        ? `<div class="row" style="gap:6px;margin-bottom:3px">
                             <span class="xs text-accent" style="font-weight:700">✦ Luka</span>
-                            ${
-                              m.actions?.length
-                                ? `<span class="xs text-ok" style="font-weight:700">✓ Done (${esc(m.actions.join(", "))})</span>`
-                                : m.poweredBy === "nvidia-ai"
-                                  ? `<span class="xs text-ok" style="font-weight:700">Live AI</span>`
+                            <div class="actions" style="gap:4px">
+                              ${
+                                m.actions?.length
+                                  ? `<span class="xs text-ok" style="font-weight:700">✓ ${esc(m.actions.map((a) => a.replace(/_/g, " ")).join(" · "))}</span>`
+                                  : m.poweredBy === "nvidia-ai"
+                                    ? `<span class="xs text-ok" style="font-weight:700">AI</span>`
+                                    : ""
+                              }
+                              ${
+                                isApk
+                                  ? `<button type="button" class="luka-msg-play" data-play-msg="${idx}" aria-label="Read aloud" title="Hear Luka say this">🔊</button>`
                                   : ""
-                            }
+                              }
+                            </div>
                           </div>`
                         : ""
                     }
-                    <div class="xs" style="line-height:1.45">${esc(m.text)}</div>
+                    <div class="xs luka-msg-body">${renderChatMarkdown(m.text)}</div>
                   </div>`
                 )
-                .join("")}
+                .join("")
+        }
+        ${
+          this.chatThinking
+            ? `<div class="luka-msg luka-msg-ai luka-typing-msg">
+                <span class="xs text-accent" style="font-weight:700">✦ Luka is thinking</span>
+                <span class="luka-typing-dots"><i></i><i></i><i></i></span>
+              </div>`
+            : ""
+        }
+      </div>
+
+      ${
+        !this.chatThinking && this.chatReply?.englishTip?.native
+          ? `<div class="luka-en-tip-box" style="margin-bottom:8px">
+              <div class="xs text-warn" style="font-weight:700">🎓 Smooth English Glow-Up</div>
+              <div class="xs" style="margin-top:2px;font-weight:700;color:var(--text-primary)">“${esc(this.chatReply.englishTip.native)}”</div>
+              ${this.chatReply.englishTip.why ? `<div class="xs muted" style="margin-top:2px">${esc(this.chatReply.englishTip.why)}</div>` : ""}
+              ${
+                isApk
+                  ? `<div class="actions" style="margin-top:6px;gap:6px">
+                      <button type="button" class="btn small" data-coach-speak-tip style="flex:1">🔊 Hear &amp; Shadow</button>
+                      <button type="button" class="btn small primary" data-coach-echo-tip style="flex:1">🎤 Say It Back</button>
+                    </div>`
+                  : ""
+              }
             </div>`
           : ""
       }
 
-      ${
-        this.chatThinking
-          ? `<div class="inner-tile" style="margin-bottom:8px;border-color:var(--orchid-400)">
-              <div class="xs text-accent" style="font-weight:700">✦ Luka is thinking &amp; working… ✨</div>
-            </div>`
-          : this.chatReply?.englishTip?.native
-            ? `<div class="luka-en-tip-box" style="margin-bottom:8px">
-                <div class="xs text-warn" style="font-weight:700">🎓 Smooth English Glow-Up</div>
-                <div class="xs" style="margin-top:2px;font-weight:700;color:var(--text-primary)">“${esc(this.chatReply.englishTip.native)}”</div>
-                ${this.chatReply.englishTip.why ? `<div class="xs muted" style="margin-top:2px">${esc(this.chatReply.englishTip.why)}</div>` : ""}
-                ${
-                  isApk
-                    ? `<div class="actions" style="margin-top:6px;gap:6px">
-                        <button type="button" class="btn small" data-coach-speak-tip style="flex:1">🔊 Hear &amp; Shadow</button>
-                        <button type="button" class="btn small primary" data-coach-echo-tip style="flex:1">🎤 Say It Back</button>
-                      </div>`
-                    : ""
-                }
-              </div>`
-            : ""
-      }
-
-      <form id="askLukaForm" class="actions" style="margin-bottom:10px;gap:6px">
-        <input id="askLukaInput" class="field" style="flex:1;min-height:36px;padding:6px 10px" placeholder="${
+      <form id="askLukaForm" class="actions" style="margin-bottom:${this.fullChatMode ? "2px" : "10px"};gap:6px">
+        <input id="askLukaInput" class="field" style="flex:1;min-height:38px;padding:7px 11px" placeholder="${
           isApk
-            ? "Chat or command (auto EN / Singlish / සිංහල)…"
+            ? "Ask anything or tell Luka what to do…"
             : "Ask Luka anything (plan, mood, budget, advice)…"
-        }" maxlength="220" ${this.chatThinking ? "disabled" : ""}>
+        }" maxlength="500" ${this.chatThinking ? "disabled" : ""}>
         <button type="submit" class="btn small primary" ${this.chatThinking ? "disabled" : ""}>${this.chatThinking ? "…" : "Send"}</button>
       </form>
 
-      <div class="spirit-rec-box">
-        <div class="xs text-accent" style="font-weight:700;text-transform:uppercase;letter-spacing:0.07em">Next Smart Move</div>
-        <div class="small" style="font-weight:700;margin:4px 0">${esc(decision.title)}</div>
-        <div class="actions" style="margin-top:8px">
-          <button type="button" class="btn small primary" data-spirit-act style="flex:1">${esc(decision.actionLabel)}</button>
-          <button type="button" class="btn small" data-spirit-oracle>Decide</button>
-        </div>
-      </div>
-
       ${
-        this.oracleResult
-          ? `<div class="inner-tile" style="margin-top:8px;border-color:var(--status-warn)">
-              <div class="xs text-warn" style="font-weight:700">✦ Luka's Pick (${esc(this.oracleResult.kind)})</div>
-              <div class="xs" style="font-weight:600;margin-top:2px">${esc(this.oracleResult.label)}</div>
+        !this.fullChatMode
+          ? `<div class="spirit-rec-box">
+              <div class="xs text-accent" style="font-weight:700;text-transform:uppercase;letter-spacing:0.07em">Next Smart Move</div>
+              <div class="small" style="font-weight:700;margin:4px 0">${esc(decision.title)}</div>
+              <div class="actions" style="margin-top:8px">
+                <button type="button" class="btn small primary" data-spirit-act style="flex:1">${esc(decision.actionLabel)}</button>
+                <button type="button" class="btn small" data-spirit-oracle>Decide</button>
+              </div>
+            </div>
+
+            ${
+              this.oracleResult
+                ? `<div class="inner-tile" style="margin-top:8px;border-color:var(--status-warn)">
+                    <div class="xs text-warn" style="font-weight:700">✦ Luka's Pick (${esc(this.oracleResult.kind)})</div>
+                    <div class="xs" style="font-weight:600;margin-top:2px">${esc(this.oracleResult.label)}</div>
+                  </div>`
+                : ""
+            }
+
+            <div class="spirit-shortcuts" style="margin-top:10px">
+              <button type="button" class="quick-chip" data-spirit-timetable>✦ Timetable</button>
+              <button type="button" class="quick-chip" data-spirit-go="Habits">Habits</button>
+              <button type="button" class="quick-chip" data-spirit-go="Goals">Goals</button>
+              <button type="button" class="quick-chip" data-spirit-go="Money">Money</button>
+              <button type="button" class="quick-chip" data-spirit-beast>🔥 Test Beast</button>
             </div>`
           : ""
       }
-
-      <div class="spirit-shortcuts" style="margin-top:10px">
-        <button type="button" class="quick-chip" data-spirit-timetable>✦ Timetable</button>
-        <button type="button" class="quick-chip" data-spirit-go="Habits">Habits</button>
-        <button type="button" class="quick-chip" data-spirit-go="Goals">Goals</button>
-        <button type="button" class="quick-chip" data-spirit-go="Money">Money</button>
-        <button type="button" class="quick-chip" data-spirit-beast>🔥 Test Beast</button>
-      </div>
     `;
 
     decorateSpookyBranches(this.popoverEl);
 
-    this.popoverEl.querySelector("[data-spirit-close]")?.addEventListener("click", () => this.setOpen(false));
+    this.popoverEl.querySelector("[data-spirit-close]")?.addEventListener("click", () => {
+      this.fullChatMode = false;
+      this.setOpen(false);
+    });
+    this.popoverEl.querySelector("[data-chat-expand]")?.addEventListener("click", () => {
+      this.fullChatMode = !this.fullChatMode;
+      this.renderPopover();
+      this.positionPopover();
+      const logEl = this.popoverEl.querySelector("#lukaLiveChat");
+      if (logEl) logEl.scrollTop = logEl.scrollHeight;
+    });
+    this.popoverEl.querySelector("[data-chat-clear]")?.addEventListener("click", () => {
+      clearLukaAiHistory();
+      this.chatLog = [];
+      this.chatReply = null;
+      this.renderPopover();
+      this.positionPopover();
+    });
+    this.popoverEl.querySelectorAll("[data-play-msg]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const msg = visibleMessages[Number(btn.dataset.playMsg)];
+        if (msg?.text) {
+          speakLukaCatVoice(msg.text, {
+            force: true,
+            onStart: () => this.setSpeakingMotion(true),
+            onEnd: () => this.setSpeakingMotion(false),
+          });
+        }
+      });
+    });
+    this.popoverEl.querySelectorAll("[data-starter-prompt]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const inp = this.popoverEl.querySelector("#askLukaInput");
+        if (inp) {
+          inp.value = btn.dataset.starterPrompt || "";
+          this.popoverEl.querySelector("#askLukaForm")?.requestSubmit?.();
+        }
+      });
+    });
     this.popoverEl.querySelector("[data-spirit-pet]")?.addEventListener("click", () => {
       this.setOpen(false);
       this.petLuka();
@@ -2234,7 +2339,7 @@ export class BlackCatSpirit {
         });
         if (this.chatReply?.actionExecuted) this.triggerActingMotion();
         if (this.chatReply?.reply && !this.isSleeping()) {
-          speakLukaCatVoice(this.chatReply.reply, {
+          speakLukaCatVoice(this.chatReply.spoken || this.chatReply.reply, {
             lang: this.chatReply.lang,
             onStart: () => this.setSpeakingMotion(true),
             onEnd: () => this.setSpeakingMotion(false),

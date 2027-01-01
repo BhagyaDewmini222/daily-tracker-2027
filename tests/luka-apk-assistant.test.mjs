@@ -71,9 +71,9 @@ test("APK 1: 5-minute Beast Timer ONLY in Android APK vs 1-minute on Web + verif
   assert.equal(apkTiming.triggerMs, 300000);
   assert.equal(apkTiming.warningMs, 270000);
 
-  // Verified live HTTP-200 flagship NVIDIA NIM model slugs + zero committed key
+  // Verified live HTTP-200 dual-frontier NVIDIA NIM model slugs + zero committed key
   assert.equal(APK_AI_CONFIG.nvidiaApiKey, "");
-  assert.equal(APK_AI_CONFIG.model, "qwen/qwen4-35b-a3b");
+  assert.equal(APK_AI_CONFIG.model, "nvidia/nemotron-3-ultra-550b-a55b");
   assert.equal(APK_AI_CONFIG.sinhalaModel, "qwen/qwen4-35b-a3b");
   assert.equal(APK_AI_CONFIG.fallbackModel, "nvidia/nemotron-3.5-super-vl-120b-a12b");
 });
@@ -237,13 +237,13 @@ test("APK 4: Structured NVIDIA AI JSON Agent Sends enable_thinking:false, Routes
     },
   };
 
-  // English command -> Qwen 4 35B (thinking disabled!) + executes LKR expense!
+  // English command -> 550B Nemotron Ultra (thinking disabled!) + executes LKR expense!
   const enRes = await askLukaSmart("I spent 1200 on lunch", store.state, store.ui, {
     win: mockApkWin,
     store,
   });
   assert.equal(enRes.poweredBy, "nvidia-ai");
-  assert.equal(enRes.model, "qwen/qwen4-35b-a3b");
+  assert.equal(enRes.model, "nvidia/nemotron-3-ultra-550b-a55b");
   assert.equal(usedRequests[0].chat_template_kwargs?.enable_thinking, false);
   assert.equal(enRes.actionExecuted, "add_transaction");
   assert.equal(store.state.transactions[0].amount, 1200);
@@ -258,6 +258,12 @@ test("APK 4: Structured NVIDIA AI JSON Agent Sends enable_thinking:false, Routes
   assert.equal(siRes.lang, "si");
   assert.equal(siRes.actionExecuted, "add_water");
   assert.equal(store.state.days["2027-01-10"].water, 1);
+
+  // ChatGPT/Gemini long multi-paragraph replies are NOT chopped at 260 chars!
+  const longText = "Here is a full explanation:\n\n1. **First point**: Detailed study guide.\n2. **Second point**: ".repeat(6);
+  const parsedLong = parseLukaAiJsonResponse(JSON.stringify({ replyLang: "en", reply: longText, spoken: "Here's your study guide!", actions: [] }));
+  assert.ok(parsedLong.reply.length > 400);
+  assert.equal(parsedLong.spoken, "Here's your study guide!");
 });
 
 test("APK 5: Proactive Mistake & Anomaly Watcher + Android Manifest Voice Permissions", () => {
@@ -593,14 +599,31 @@ test("APK 10: Full Autonomous App CRUD (Timetable Create/Edit/Delete, Multi-Acti
   assert.equal(store.state.transactions.length, 0);
 
   store.addHabit("Read 10 pages");
-  executeLukaAgentAction({ type: "delete_habit", query: "Read" }, store);
+  executeLukaAgentAction({ type: "edit_habit", query: "Read", newName: "Read 20 pages" }, store);
+  assert.equal(store.state.habits[0].name, "Read 20 pages");
+  executeLukaAgentAction({ type: "delete_habit", query: "20 pages" }, store);
   assert.equal(store.state.habits.length, 0);
 
   store.addGoal({ title: "IELTS Band 8" });
+  executeLukaAgentAction({ type: "update_goal", query: "IELTS", title: "IELTS Band 8.5", deadline: "2027-09-01", progress: 40 }, store);
+  assert.equal(store.state.goals[0].title, "IELTS Band 8.5");
+  assert.equal(store.state.goals[0].deadline, "2027-09-01");
+  assert.equal(store.state.goals[0].progress, 40);
   executeLukaAgentAction({ type: "toggle_goal_complete", query: "IELTS" }, store);
   assert.equal(store.state.goals[0].completed, true);
   executeLukaAgentAction({ type: "delete_goal", query: "IELTS" }, store);
   assert.equal(store.state.goals.length, 0);
+
+  // Check off all tasks, uncheck one, update notifications & search journal
+  executeLukaAgentAction({ type: "complete_all_tasks" }, store);
+  assert.equal(store.state.days["2027-02-10"].routineDoneIds.length, 3);
+  executeLukaAgentAction({ type: "uncheck_task", query: "Morning Walk" }, store);
+  assert.equal(store.state.days["2027-02-10"].routineDoneIds.length, 2);
+  executeLukaAgentAction({ type: "update_notifications", hydrationNudges: false }, store);
+  assert.equal(store.state.profile.notifications.hydrationNudges, false);
+  executeLukaAgentAction({ type: "set_journal_search", query: "happy" }, store);
+  assert.equal(store.ui.page, "Journal");
+  assert.equal(store.ui.journalSearch, "happy");
 
   store.addReminder({ text: "Take vitamins", at: "2027-02-10T18:00" });
   executeLukaAgentAction({ type: "snooze_reminder", query: "vitamins", minutes: 20 }, store);

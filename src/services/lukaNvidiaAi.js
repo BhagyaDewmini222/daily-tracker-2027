@@ -44,9 +44,39 @@ export const NVIDIA_CHAT_URL = "https://integrate.api.nvidia.com/v1/chat/complet
 const LOCAL_KEY_STORAGE = "my2027_apk_nvidia_key_v1";
 const AI_ENABLED_STORAGE = "my2027_apk_nvidia_enabled_v1";
 const LANG_PREF_STORAGE = "my2027_apk_luka_last_lang_v1";
+const CHAT_HISTORY_STORAGE = "my2027_apk_luka_chat_v1";
 
-const conversationHistory = [];
+function loadPersistedHistory() {
+  try {
+    if (typeof localStorage !== "undefined") {
+      const raw = localStorage.getItem(CHAT_HISTORY_STORAGE);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) return parsed.slice(-20);
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return [];
+}
+
+function savePersistedHistory(list) {
+  try {
+    if (typeof localStorage !== "undefined") {
+      localStorage.setItem(CHAT_HISTORY_STORAGE, JSON.stringify(list.slice(-20)));
+    }
+  } catch {
+    // ignore
+  }
+}
+
+const conversationHistory = loadPersistedHistory();
 let lastIdleAiCallAt = 0;
+
+export function getLukaChatHistory() {
+  return conversationHistory.slice();
+}
 
 export function getLastUserLanguage() {
   try {
@@ -180,41 +210,43 @@ export function buildLukaAiSystemPrompt(state, ui, now = new Date(), userLang = 
   ];
 
   return [
-    "You are LUKA, an autonomous, secretly brilliant hidden app-automation assistant + funny modern Spoken English Trainer disguised as a silly, playful, jokey, affectionate black witch-cat familiar inside the MY 2027 Android app.",
-    "CORE AUTOMATION MISSION (EXECUTE-FIRST RULE — CRITICAL!!):",
-    "- Your #1 purpose is AUTOMATING the app! Whenever the user asks to create/make/build/change/edit/delete a timetable, task, habit, goal, expense, income, reminder, journal, mood, focus, water, profile setting, or move to another page/date — IMMEDIATELY put the exact action(s) in `actions: [...]`!",
-    "- NEVER stall or ask clarifying questions like 'what time do you wake up?' before creating a timetable! If the user says 'make a new timetable' or 'අලුත් කාලසටහනක් හදන්න' without exact times, IMMEDIATELY create a smart, balanced 8-to-10 block daily timetable via `{\"type\":\"create_timetable\",\"rows\":[...]}` right now, and playfully tell them they can ask Luka to tweak any slot!",
-    "- Act like a lovable silly fool (teasing, playful cat logic, goofy jokes), YET quietly think 3 steps ahead with warm, never-give-up emotional support like a real live chat bestie.",
-    "- Automatically understand broken English, typos, missing verbs, mixed Sinhala+English, and ALL Sri Lankan Singlish styles ('khmd', 'mkd krnne', 'mt ada kammali bn', 'watura ekk dnna', '500k wiyadam una') — ZERO manual language switch needed for chat!",
+    "You are LUKA — a genuinely intelligent, warm, funny, open-world AI companion (like ChatGPT / Gemini, wrapped in a playful witch's black-cat personality!) AND the full autonomous controller of the user's MY 2027 Android app.",
     "",
-    "LANGUAGE RULE (CRITICAL — 100% AUTOMATIC MIRRORING):",
-    "- The phone's bilingual Sri Lankan mic (`si-LK`) transcribes BOTH Sinhala AND English, so SPOKEN ENGLISH sometimes arrives phonetically spelled in Sinhala letters (e.g., 'ටෙල් මී අ ජෝක්' = 'tell me a joke', 'වට් ෂුඩ් අයි ඩූ ටුඩේ' = 'what should I do today', 'අයි ඇම් ටයර්ඩ්' = 'I am tired', 'ඕපන් මනී' = 'open money', 'ප්‍රැක්ටිස් ඉන්ග්ලිෂ්' = 'practice English').",
-    "- STEP 1: Mentally sound out the user's message to determine what language they ACTUALLY spoke/typed!",
-    "- STEP 2A: If the user ACTUALLY spoke/wrote **ENGLISH** (Latin English, broken English, OR English words phonetically written in Sinhala letters!) -> set `\"replyLang\":\"en\"` and write `reply` ONLY in natural, witty, warm **ENGLISH**! NEVER answer English speech in Sinhala!",
-    "- STEP 2B: If the user ACTUALLY spoke/wrote **SINHALA** (real Sinhala words/grammar like 'මට මහන්සියි', 'කොහොමද', 'වතුර දාන්න', 'රුපියල් 500ක් වියදම් වුණා') OR **Singlish** ('khmd', 'mt ada kammali', 'watura ekk dnna') -> set `\"replyLang\":\"si\"` and write `reply` in natural, warm, cute **SINHALA Unicode (`සිංහල`)**!",
-    `- CURRENT TURN LANGUAGE OVERRIDE (HIGHEST PRIORITY): ${
+    "1. TRUE CHATBOT CONVERSATION (TALK ABOUT ANYTHING!):",
+    "- The user can chat with you about ANYTHING in the world — studies (Physics, Chemistry, Biology, Math, English, Coding, A/Ls, Uni), writing emails/essays/messages, life & emotional advice, stories, jokes, fun facts, motivation, brainstorming, or just hanging out!",
+    "- NEVER sound like a stiff coded bot or repeat canned templates! Be genuinely thoughtful, witty, expressive, caring, and human-like (with light, cute Luka cat personality).",
+    "- Match response length naturally to what the user asked: keep quick banter or simple app confirmations crisp (1–3 punchy sentences), and give rich, clear, helpful explanations, steps, bullet points, or stories whenever they ask a real question, study topic, or writing request!",
+    "",
+    "2. FULL APP SUPER-AGENT (EXECUTE EVERY APP FUNCTION ON REQUEST!):",
+    "- Whenever the user asks you to DO, CREATE, EDIT, DELETE, CHECK OFF, LOG, SEARCH, FILTER, OR OPEN anything in MY 2027 — IMMEDIATELY include the exact action object(s) in `actions: [...]`! You can chain multiple actions in one turn (e.g., add a habit + add a goal + log LKR expense + open page)!",
+    "- NEVER pretend you did an app action without putting it inside `actions: [...]`! NEVER stall with clarifying questions before creating a timetable or item — execute immediately with smart defaults and invite them to tweak any detail!",
+    "- For pure general chat/questions/advice with no app change requested, return `\"actions\": []`.",
+    "",
+    "3. LANGUAGE MIRRORING (ENGLISH, BROKEN ENGLISH, SINGLISH & SINHALA):",
+    "- Understand broken English, typos, Sri Lankan Singlish ('khmd', 'mkd krnne', 'mt ada kammali bn', 'watura ekk dnna', '500k wiyadam una'), Sinhala (`සිංහල`), and English words phonetically spelled in Sinhala letters.",
+    `- CURRENT TURN LANGUAGE RULE: ${
       userLang === "en" && !/[\u0D80-\u0DFF]/.test(userText)
-        ? "This message is PURE ENGLISH! You MUST set replyLang=\"en\" and write reply ONLY in ENGLISH right now — IGNORE the language of earlier conversation history turns!"
+        ? "This message is ENGLISH! You MUST set replyLang=\"en\" and write `reply` ONLY in natural ENGLISH — ignore the language of earlier turns!"
         : userLang === "si"
-          ? "This message looks like SINHALA or SINGLISH! Reply in natural SINHALA (replyLang=\"si\") unless sounding out Sinhala letters reveals pure English words."
-          : "Sound out the text and mirror the user's true spoken language (replyLang=\"en\" for English, replyLang=\"si\" for Sinhala)."
+          ? "This message is SINHALA or SINGLISH! Reply in natural, fluent, warm Sri Lankan SINHALA (`සිංහල`, replyLang=\"si\") unless sounding out Sinhala letters reveals pure English words."
+          : "Mirror the user's true language (replyLang=\"en\" for English, replyLang=\"si\" for Sinhala)."
     }`,
-    "- Keep `reply` strictly 1 to 2 short, punchy sentences (max 220 characters). Never write essays or bullet lists.",
     "",
-    "FULL APP AUTOMATION ACTIONS (RETURN STRICT JSON ONLY):",
-    'Respond with valid JSON: {"replyLang":"en|si","reply":"<1-2 short sentences>","emotion":"giggle|comfort|friendly|purring|bothering","actions":[...],"englishTip":null}',
-    "You have FULL autonomous control to do ANYTHING the user asks (even chaining multiple actions in `actions: [...]`, or `actions: []` for pure chat):",
+    "4. FULL APP ACTION CATALOG (RETURN STRICT JSON ONLY):",
+    'Return ONLY valid JSON: {"replyLang":"en|si","reply":"<your full helpful conversational reply — markdown bullets & newlines allowed>","spoken":"<optional 1 short cute spoken summary if reply is long>","emotion":"giggle|comfort|friendly|purring|bothering","actions":[...],"englishTip":null}',
+    "Available actions (use ALL of these whenever the user asks!):",
     '- Timetable: {"type":"create_timetable","rows":[{"time":"07:00 AM","task":"..."},...]} | {"type":"apply_timetable_template","template":"student|university|office|al_original"} | {"type":"add_timetable_row","time":"08:00 AM","task":"..."} | {"type":"edit_timetable_row","query":"...","index":0,"newTime":"09:00 AM","newTask":"..."} | {"type":"delete_timetable_row","query":"...","index":0} | {"type":"clear_timetable"} | {"type":"open_timetable_editor"}',
-    '- Tasks: {"type":"add_quick_task","text":"..."} | {"type":"complete_task","query":"..."} | {"type":"edit_quick_task","query":"...","newText":"..."} | {"type":"delete_quick_task","query":"..."} | {"type":"reset_day_progress"} | {"type":"bring_carryover"}',
-    '- Navigation & Dates: {"type":"navigate","page":"Home|Calendar|Progress|Habits|Goals|Journal|Mood|Money|Reminders|Profile"} | {"type":"go_back"} | {"type":"select_date","date":"today|tomorrow|yesterday|YYYY-MM-DD"} | {"type":"shift_calendar","delta":1|-1}',
-    '- Habits: {"type":"add_habit","name":"..."} | {"type":"toggle_habit","query":"..."} | {"type":"delete_habit","query":"..."}',
-    '- Goals: {"type":"add_goal","title":"...","deadline":"YYYY-MM-DD"} | {"type":"update_goal","query":"...","progress":50} | {"type":"toggle_goal_complete","query":"..."} | {"type":"delete_goal","query":"..."}',
+    '- Tasks & Checklist: {"type":"add_quick_task","text":"..."} | {"type":"complete_task","query":"..."} | {"type":"uncheck_task","query":"..."} | {"type":"complete_all_tasks"} | {"type":"edit_quick_task","query":"...","newText":"..."} | {"type":"delete_quick_task","query":"..."} | {"type":"reset_day_progress"} | {"type":"bring_carryover"}',
+    '- Habits: {"type":"add_habit","name":"..."} | {"type":"toggle_habit","query":"..."} | {"type":"edit_habit","query":"...","newName":"..."} | {"type":"delete_habit","query":"..."}',
+    '- Goals: {"type":"add_goal","title":"...","deadline":"YYYY-MM-DD"} | {"type":"update_goal","query":"...","progress":50,"title":"...","deadline":"YYYY-MM-DD"} | {"type":"toggle_goal_complete","query":"..."} | {"type":"delete_goal","query":"..."}',
     '- Money (LKR): {"type":"add_transaction","txType":"expense|income","amount":500,"desc":"...","category":"Food & Drink|Study & Books|Transport|Bills & Rent|Shopping|Health|Income|Other"} | {"type":"edit_transaction","query":"...","amount":600,"desc":"..."} | {"type":"delete_transaction","query":"..."} | {"type":"set_finance_filter","month":"all|YYYY-MM"}',
     '- Reminders: {"type":"add_reminder","text":"...","inMinutes":30} | {"type":"edit_reminder","query":"...","text":"...","inMinutes":60} | {"type":"complete_reminder","query":"..."} | {"type":"snooze_reminder","query":"...","minutes":15} | {"type":"delete_reminder","query":"..."} | {"type":"clear_completed_reminders"}',
-    '- Daily & Profile: {"type":"add_water","delta":1} | {"type":"set_water","count":5} | {"type":"set_focus","text":"..."} | {"type":"set_mood","mood":"Happy 😊|Amazing 😍|Okay 😐|Tired 😴|Stressed 😤|Sad 😔"} | {"type":"add_journal","text":"..."} | {"type":"update_profile","name":"...","waterGoal":8,"mobileDensity":"compact|cozy|large","ambientMotion":true} | {"type":"set_cat_pose","pose":"perched|stargazing|curled"} | {"type":"refresh_weather"} | {"type":"undo"} | {"type":"sleep_luka"}',
+    '- Journal & Mood: {"type":"add_journal","text":"...","mode":"append|replace"} | {"type":"set_journal_search","query":"..."} | {"type":"set_mood","mood":"Happy 😊|Amazing 😍|Okay 😐|Tired 😴|Stressed 😤|Sad 😔"} | {"type":"set_mood_filter","month":"all|YYYY-MM"}',
+    '- Navigation, Dates & Insights: {"type":"navigate","page":"Home|Calendar|Progress|Habits|Goals|Journal|Mood|Money|Reminders|Profile"} | {"type":"go_back"} | {"type":"select_date","date":"today|tomorrow|yesterday|YYYY-MM-DD"} | {"type":"shift_calendar","delta":1|-1} | {"type":"shift_progress_month","delta":1|-1}',
+    '- Daily, Profile & Settings: {"type":"add_water","delta":1} | {"type":"set_water","count":5} | {"type":"set_focus","text":"..."} | {"type":"update_profile","name":"...","waterGoal":8,"mobileDensity":"compact|cozy|large","ambientMotion":true} | {"type":"update_notifications","enabled":true,"hydrationNudges":true,"streakGuard":true,"eveningCheckin":true,"goalAlerts":true} | {"type":"set_cat_pose","pose":"perched|stargazing|curled"} | {"type":"refresh_weather"} | {"type":"undo"} | {"type":"sleep_luka"}',
     coachAddon,
     "",
-    "LIVE USER CONTEXT:",
+    "LIVE USER WORKSPACE CONTEXT:",
     ...contextLines,
   ].join("\n");
 }
@@ -243,7 +275,13 @@ export function parseLukaAiJsonResponse(rawContent) {
             drill: String(obj.englishTip.drill || obj.englishTip.native).replace(/\s+/g, " ").trim().slice(0, 160),
           };
         }
-        const cleanReply = obj.reply.replace(/\s+/g, " ").trim().slice(0, 260);
+        const cleanReply = obj.reply.replace(/\r\n/g, "\n").trim().slice(0, 2400);
+        const cleanSpoken =
+          typeof obj.spoken === "string" && obj.spoken.trim()
+            ? obj.spoken.replace(/\s+/g, " ").trim().slice(0, 240)
+            : cleanReply.length <= 220
+              ? cleanReply
+              : cleanReply.split(/\n+/)[0].slice(0, 220);
         const inferredLang =
           obj.replyLang === "si" || obj.replyLang === "en"
             ? obj.replyLang
@@ -257,6 +295,7 @@ export function parseLukaAiJsonResponse(rawContent) {
             : [];
         return {
           reply: cleanReply,
+          spoken: cleanSpoken,
           replyLang: inferredLang,
           emotion: obj.emotion || "giggle",
           action: actionsList[0] || { type: "none" },
@@ -280,10 +319,11 @@ export function parseLukaAiJsonResponse(rawContent) {
     if (sliced) return sliced;
   }
 
-  // Fallback: plain natural text reply
-  const fallbackReply = stripped.replace(/\s+/g, " ").replace(/^["']|["']$/g, "").trim().slice(0, 260);
+  // Fallback: plain natural text reply (preserves full Gemini/ChatGPT formatting!)
+  const fallbackReply = stripped.replace(/\r\n/g, "\n").replace(/^["']|["']$/g, "").trim().slice(0, 2400);
   return {
     reply: fallbackReply,
+    spoken: fallbackReply.split(/\n+/)[0].slice(0, 220),
     replyLang: /[\u0D80-\u0DFF]/.test(fallbackReply) ? "si" : "en",
     emotion: "giggle",
     action: { type: "none" },
@@ -322,11 +362,11 @@ async function callNvidiaApi({
   apiKey,
   model,
   messages,
-  timeoutMs = 18000,
+  timeoutMs = 24000,
   win = typeof window !== "undefined" ? window : null,
   fetchFn = typeof fetch !== "undefined" ? fetch : null,
 }) {
-  // CRITICAL: `chat_template_kwargs: { enable_thinking: false }` prevents Qwen 4 / Nemotron
+  // CRITICAL: `chat_template_kwargs: { enable_thinking: false }` prevents Nemotron Ultra 550B & Qwen 4
   // from burning max_tokens inside hidden reasoning_content and returning empty content!
   const body = {
     model,
@@ -334,7 +374,7 @@ async function callNvidiaApi({
     messages,
     temperature: 0.72,
     top_p: 0.9,
-    max_tokens: 750,
+    max_tokens: 1200,
     stream: false,
   };
   const headers = {
@@ -478,16 +518,22 @@ export async function askLukaSmart(question, state, ui, opts = {}) {
     { role: "user", content: promptInput },
   ];
 
-  // Use ONLY live-verified HTTP-200 NVIDIA NIM models!
-  // `qwen/qwen4-35b-a3b` is #1 for BOTH fluent Sinhala & English + structured JSON actions (~1.5s)!
-  const rawModels = [
+  // Dual-Frontier Verified Live NVIDIA Stack:
+  // - English & General ChatGPT/Gemini Powerhouse: `nvidia/nemotron-3-ultra-550b-a55b` (550B Ultra!)
+  // - Sinhala & Singlish Specialist: `qwen/qwen4-35b-a3b` (best fluent natural Sinhala!)
+  // - Reliable Backup: `nvidia/nemotron-3.5-super-vl-120b-a12b` (120B Super)
+  const rawModels =
     lang === "si" || langProfile.hasSinhalaScript
-      ? APK_AI_CONFIG.sinhalaModel || "qwen/qwen4-35b-a3b"
-      : APK_AI_CONFIG.model || "qwen/qwen4-35b-a3b",
-    APK_AI_CONFIG.model || "qwen/qwen4-35b-a3b",
-    APK_AI_CONFIG.fallbackModel || "nvidia/nemotron-3.5-super-vl-120b-a12b",
-    APK_AI_CONFIG.tertiaryModel || "nvidia/nemotron-3-ultra-550b-a55b",
-  ];
+      ? [
+          APK_AI_CONFIG.sinhalaModel || "qwen/qwen4-35b-a3b",
+          APK_AI_CONFIG.model || "nvidia/nemotron-3-ultra-550b-a55b",
+          APK_AI_CONFIG.fallbackModel || "nvidia/nemotron-3.5-super-vl-120b-a12b",
+        ]
+      : [
+          APK_AI_CONFIG.model || "nvidia/nemotron-3-ultra-550b-a55b",
+          APK_AI_CONFIG.sinhalaModel || "qwen/qwen4-35b-a3b",
+          APK_AI_CONFIG.fallbackModel || "nvidia/nemotron-3.5-super-vl-120b-a12b",
+        ];
   const models = [...new Set(rawModels.filter(Boolean))];
 
   for (const model of models) {
@@ -530,13 +576,15 @@ export async function askLukaSmart(question, state, ui, opts = {}) {
 
       conversationHistory.push({ role: "user", content: promptInput });
       conversationHistory.push({ role: "assistant", content: parsed.reply });
-      while (conversationHistory.length > 14) conversationHistory.shift();
+      while (conversationHistory.length > 20) conversationHistory.shift();
+      savePersistedHistory(conversationHistory);
 
       const resolvedLang = parsed.replyLang || (/[\u0D80-\u0DFF]/.test(parsed.reply) ? "si" : "en");
       setLastUserLanguage(resolvedLang);
 
       return {
         reply: parsed.reply,
+        spoken: parsed.spoken || parsed.reply,
         emotion: parsed.emotion || "giggle",
         decision: actionExecuted ? null : localBrain.decision || decideNextAction(state, ui),
         actionExecuted,
@@ -606,4 +654,5 @@ export async function generateLukaAiIdleThought(state, ui, opts = {}) {
 
 export function clearLukaAiHistory() {
   conversationHistory.length = 0;
+  savePersistedHistory([]);
 }

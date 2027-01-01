@@ -390,6 +390,56 @@ export function executeLukaAgentAction(action, store, spiritCtrl = null) {
       return { executed: false };
     }
 
+    case "uncheck_task": {
+      const q = String(action.query || "").trim().toLowerCase();
+      if (!q) return { executed: false };
+      const sum = getDaySummary(store.state, today, today);
+      const rt = sum.routineTasks.find((r) => r.done && r.task.toLowerCase().includes(q));
+      if (rt) {
+        store.toggleRoutineTask(rt.id, today);
+        return {
+          executed: true,
+          emotion: "friendly",
+          summaryEn: `Unchecked "${rt.task}"! 🐾`,
+          summarySi: `"${rt.task}" ලකුණ ඉවත් කළා! 🐾`,
+        };
+      }
+      const qt = sum.quickTasks.find((x) => x.done && x.text.toLowerCase().includes(q));
+      if (qt) {
+        store.toggleQuickTask(qt.id, today);
+        return {
+          executed: true,
+          emotion: "friendly",
+          summaryEn: `Unchecked "${qt.text}"! 🐾`,
+          summarySi: `"${qt.text}" ලකුණ ඉවත් කළා! 🐾`,
+        };
+      }
+      return { executed: false };
+    }
+
+    case "complete_all_tasks": {
+      const sum = getDaySummary(store.state, today, today);
+      let count = 0;
+      for (const rt of sum.routineTasks) {
+        if (!rt.done) {
+          store.toggleRoutineTask(rt.id, today);
+          count++;
+        }
+      }
+      for (const qt of sum.quickTasks) {
+        if (!qt.done) {
+          store.toggleQuickTask(qt.id, today);
+          count++;
+        }
+      }
+      return {
+        executed: count > 0,
+        emotion: "giggle",
+        summaryEn: count > 0 ? `Checked off all ${count} remaining tasks today! 👑✨` : "Everything is already done! ✨",
+        summarySi: count > 0 ? `අද ඉතිරි වැඩ ${count} ම ඉවරයි කියලා ලකුණු කළා! 👑✨` : "වැඩ සේරම දැනටමත් ඉවරයි! ✨",
+      };
+    }
+
     case "add_water": {
       const delta = Math.max(1, Math.min(8, Number(action.delta) || 1));
       const cur = getDaySummary(store.state, today, today).water;
@@ -430,7 +480,8 @@ export function executeLukaAgentAction(action, store, spiritCtrl = null) {
 
     case "set_mood": {
       const m = normalizeMood(action.mood);
-      store.setMood(m, today);
+      const targetDate = action.date && isValidDateKey(action.date) ? action.date : today;
+      store.setMood(m, targetDate);
       const comfort = /(Sad|Stressed|Tired)/.test(m);
       return {
         executed: true,
@@ -444,6 +495,16 @@ export function executeLukaAgentAction(action, store, spiritCtrl = null) {
       };
     }
 
+    case "set_mood_filter": {
+      store.setMoodMonthFilter(String(action.month || "all"));
+      return {
+        executed: true,
+        emotion: "friendly",
+        summaryEn: `Filtered Mood history to ${action.month || "all"}! 💜`,
+        summarySi: `මූඩ් පෙරහන යාවත්කාලීන කළා! 💜`,
+      };
+    }
+
     case "add_habit": {
       const name = String(action.name || "").trim();
       if (!name) return { executed: false };
@@ -453,6 +514,22 @@ export function executeLukaAgentAction(action, store, spiritCtrl = null) {
         emotion: "giggle",
         summaryEn: `Added new habit "${name}"! Let's build a streak! 🔥`,
         summarySi: `අලුත් පුරුද්දක් "${name}" එකතු කළා! 🔥`,
+      };
+    }
+
+    case "edit_habit": {
+      const q = String(action.query || "").trim().toLowerCase();
+      const newName = String(action.newName || action.name || "").trim();
+      const hb = (store.state.habits || []).find((h) => q && h.name.toLowerCase().includes(q));
+      if (!hb || !newName) return { executed: false };
+      store.saveUndoSnapshot("rename habit");
+      hb.name = newName.slice(0, 140);
+      store.commit("Habit renamed ✓");
+      return {
+        executed: true,
+        emotion: "giggle",
+        summaryEn: `Renamed habit to "${hb.name}"! 🔥`,
+        summarySi: `පුරුද්ද "${hb.name}" ලෙස වෙනස් කළා! 🔥`,
       };
     }
 
@@ -483,14 +560,24 @@ export function executeLukaAgentAction(action, store, spiritCtrl = null) {
 
     case "update_goal": {
       const q = String(action.query || "").trim().toLowerCase();
-      const g = (store.state.goals || []).find((x) => x.title.toLowerCase().includes(q));
+      const g = (store.state.goals || []).find((x) => q && x.title.toLowerCase().includes(q));
       if (!g) return { executed: false };
-      store.updateGoalProgress(g.id, Number(action.progress) || Math.min(100, (g.progress || 0) + 10));
+      if (action.title || action.deadline !== undefined) {
+        store.updateGoalDetails(g.id, {
+          title: action.title || g.title,
+          deadline: action.deadline !== undefined ? action.deadline : g.deadline,
+        });
+      }
+      if (action.progress !== undefined && action.progress !== null) {
+        store.updateGoalProgress(g.id, Number(action.progress));
+      } else if (!action.title && action.deadline === undefined) {
+        store.updateGoalProgress(g.id, Math.min(100, (g.progress || 0) + 10));
+      }
       return {
         executed: true,
         emotion: "giggle",
-        summaryEn: `Updated "${g.title}" progress! 🚀`,
-        summarySi: `"${g.title}" ඉලක්කයේ ප්‍රගතිය යාවත්කාලීන කළා! 🚀`,
+        summaryEn: `Updated goal "${g.title}"! 🚀`,
+        summarySi: `"${g.title}" ඉලක්කය යාවත්කාලීන කළා! 🚀`,
       };
     }
 
@@ -531,15 +618,58 @@ export function executeLukaAgentAction(action, store, spiritCtrl = null) {
 
     case "add_journal": {
       const entry = String(action.text || "").trim();
-      if (!entry) return { executed: false };
-      const prev = store.state.days[today]?.reflection || "";
-      const next = prev ? `${prev}\n${entry}` : entry;
-      store.setReflection(next, today);
+      const targetDate = action.date && isValidDateKey(action.date) ? action.date : today;
+      if (action.mode === "replace") {
+        store.setReflection(entry, targetDate);
+      } else {
+        if (!entry) return { executed: false };
+        const prev = store.state.days[targetDate]?.reflection || "";
+        const next = prev ? `${prev}\n${entry}` : entry;
+        store.setReflection(next, targetDate);
+      }
       return {
         executed: true,
         emotion: "comfort",
-        summaryEn: `Saved your thought safely in today's Journal! 💜`,
-        summarySi: `ඔයාගේ සටහන අද ඩයරියේ සුරැකුවා! 💜`,
+        summaryEn: `Saved your thought safely in your Journal! 💜`,
+        summarySi: `ඔයාගේ සටහන ඩයරියේ සුරැකුවා! 💜`,
+      };
+    }
+
+    case "set_journal_search": {
+      store.setJournalSearch(String(action.query || ""));
+      if (store.ui.page !== "Journal") store.navigate("Journal");
+      return {
+        executed: true,
+        emotion: "friendly",
+        summaryEn: `Searched Journal for "${action.query || ""}"! 📖`,
+        summarySi: `ඩයරියේ "${action.query || ""}" සෙව්වා! 📖`,
+      };
+    }
+
+    case "shift_progress_month": {
+      const delta = Number(action.delta) >= 0 ? 1 : -1;
+      store.shiftProgressMonth(delta);
+      if (store.ui.page !== "Progress") store.navigate("Progress");
+      return {
+        executed: true,
+        emotion: "friendly",
+        summaryEn: delta > 0 ? "Moved Insights to next month! 📊" : "Moved Insights to previous month! 📊",
+        summarySi: delta > 0 ? "ඊළඟ මාසයේ ප්‍රගතිය පෙන්නනවා! 📊" : "පසුගිය මාසයේ ප්‍රගතිය පෙන්නනවා! 📊",
+      };
+    }
+
+    case "update_notifications": {
+      const patch = {};
+      for (const k of ["enabled", "hydrationNudges", "streakGuard", "eveningCheckin", "goalAlerts"]) {
+        if (typeof action[k] === "boolean") patch[k] = action[k];
+      }
+      if (!Object.keys(patch).length) return { executed: false };
+      store.updateNotificationPrefs(patch);
+      return {
+        executed: true,
+        emotion: "friendly",
+        summaryEn: "Updated your notification preferences! 🔔",
+        summarySi: "දැනුම්දීම් සැකසුම් යාවත්කාලීන කළා! 🔔",
       };
     }
 
