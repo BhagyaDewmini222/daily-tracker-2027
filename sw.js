@@ -9,7 +9,7 @@
  *     actions (`Mark Done`, `+1h Snooze`, `+1 Glass`, `Open App`) to launch or focus the PWA.
  */
 
-const CACHE_NAME = "my2027-shell-v29";
+const CACHE_NAME = "my2027-shell-v30";
 const FONT_CACHE = "my2027-fonts-v1";
 const IDB_NAME = "my2027_notif_db";
 const IDB_STORE = "kv";

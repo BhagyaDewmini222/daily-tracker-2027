@@ -132,8 +132,12 @@ export function renderChrome(
   }
 
   if (menuBtnEl) {
-    menuBtnEl.innerHTML = icon(mobileDrawerOpen ? "Close" : "Menu", 20);
+    menuBtnEl.innerHTML = mobileDrawerOpen
+      ? `<span class="mobile-cat-close">${icon("Close", 19)}</span>`
+      : renderCatBrandMark();
+    menuBtnEl.classList.toggle("is-open", mobileDrawerOpen);
     menuBtnEl.setAttribute("aria-expanded", mobileDrawerOpen ? "true" : "false");
+    menuBtnEl.setAttribute("aria-label", mobileDrawerOpen ? "Close navigation menu" : "Open MY 2027 menu");
   }
 
   if (backBtnMobileEl) {

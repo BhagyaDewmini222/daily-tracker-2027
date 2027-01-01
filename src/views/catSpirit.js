@@ -441,11 +441,22 @@ function renderLukaSvg() {
         <text class="zzz-3" x="68" y="9" fill="#fbbf24" font-size="8.5" font-weight="800" font-family="sans-serif">z</text>
       </g>
 
-      <!-- Wild Beast Shadow-Flame Mane (visible in Beast Mode!) -->
+      <!-- Furry Cute-Horror Wild Beast Mane, Bristling Fur & Shadow Tendrils (visible in Beast Mode!) -->
       <g class="mina-beast-flames">
-        <circle cx="40" cy="42" r="37" fill="url(#beastAura)"/>
-        <path d="M16 44 C10 30 17 18 24 22 C22 10 34 6 40 13 C47 5 59 10 56 22 C65 18 71 30 64 44 C70 54 62 68 50 64 C44 74 36 74 30 64 C18 68 10 54 16 44 Z"
-          fill="#1b0428" fill-opacity="0.88" stroke="#f43f5e" stroke-width="1.6"/>
+        <circle cx="40" cy="42" r="39" fill="url(#beastAura)"/>
+        <!-- Outer Swirling Shadow Horror Wisps -->
+        <path class="luka-horror-wisps" d="M8 38 C5 25 14 14 22 18 L18 8 L29 14 L34 3 L41 11 L49 3 L53 14 L64 8 L59 19 C68 16 75 26 71 39 L78 46 L68 52 C71 62 62 71 53 67 L47 76 L40 69 L33 76 L27 67 C18 71 9 62 12 52 L2 46 Z"
+          fill="#150321" fill-opacity="0.92" stroke="#f43f5e" stroke-width="1.5" stroke-linejoin="round"/>
+        <!-- Inner Bristling Spiky Obsidian-Violet Fur Layer -->
+        <path class="luka-beast-fur-inner" d="M14 40 L9 32 L18 29 L14 20 L24 22 L25 12 L34 18 L40 9 L46 18 L55 12 L56 22 L66 20 L62 29 L71 32 L66 40 L72 48 L63 53 L66 62 L55 60 L50 69 L40 64 L30 69 L25 60 L14 62 L17 53 L8 48 Z"
+          fill="#220636" fill-opacity="0.95" stroke="#c084fc" stroke-width="1.25" stroke-linejoin="round"/>
+        <!-- Puffed Bottle-Brush Spiky Horror Tail -->
+        <path class="luka-beast-tail" d="M53 56 L62 50 L60 44 L69 40 L64 33 L73 27 L65 23 L70 15 L60 19 L57 28 L61 35 L55 42 L57 49 Z"
+          fill="#140421" stroke="#f43f5e" stroke-width="1.35" stroke-linejoin="round"/>
+        <!-- Floating Cute-Horror Spirit Embers -->
+        <circle class="luka-horror-orb-1" cx="10" cy="20" r="2.4" fill="#f43f5e"/>
+        <circle class="luka-horror-orb-2" cx="70" cy="18" r="2.2" fill="#e879f9"/>
+        <path class="luka-horror-orb-3" d="M11 60l1.5 3 3 1.5-3 1.5-1.5 3-1.5-3-3-1.5 3-1.5Z" fill="#fde047"/>
       </g>
 
       <!-- Orbiting Sparks -->
@@ -465,6 +476,13 @@ function renderLukaSvg() {
         <path d="M31 23 39 7l10 16" fill="#180a30" stroke="#c084fc" stroke-opacity="0.75" stroke-width="1" stroke-linejoin="round"/>
         <path d="M32.5 20.5c5 1 10 1 15 0" stroke="#fbbf24" stroke-width="1.5" stroke-linecap="round"/>
 
+        <!-- Cute-Horror Curved Shadow Horns (visible in Beast Mode!) -->
+        <g class="luka-beast-horns">
+          <path d="M27 25 C21 18 20 11 26 7 C24 13 27 17 31 22 Z" fill="#180424" stroke="#f43f5e" stroke-width="1.35" stroke-linejoin="round"/>
+          <path d="M53 25 C59 18 60 11 54 7 C56 13 53 17 49 22 Z" fill="#180424" stroke="#f43f5e" stroke-width="1.35" stroke-linejoin="round"/>
+          <path d="M24.5 13 L26.5 11.5 M55.5 13 L53.5 11.5" stroke="#fda4af" stroke-width="1.1" stroke-linecap="round"/>
+        </g>
+
         <!-- Head & Life-Like Twitching Pointed Ears -->
         <g class="luka-ear-l">
           <path d="M25 32l-2-11 9 6Z" fill="url(#spiritBody)" stroke="#c084fc" stroke-opacity="0.78" stroke-width="1.2" stroke-linejoin="round"/>
@@ -476,10 +494,25 @@ function renderLukaSvg() {
         </g>
         <path class="mina-head" d="M25 32a16 16 0 0 1 30 0c2 9-3 16-15 16S23 41 25 32Z" fill="url(#spiritBody)" stroke="#c084fc" stroke-opacity="0.78" stroke-width="1.2" stroke-linejoin="round"/>
 
+        <!-- Bristling Cheek & Shoulder Fur Tufts (visible in Beast Mode!) -->
+        <g class="luka-beast-fur-cheeks">
+          <path d="M24 35 L16 32 L21 39 L15 43 L23 45 L18 51 L27 49 Z" fill="#12041f" stroke="#c084fc" stroke-width="1.25" stroke-linejoin="round"/>
+          <path d="M56 35 L64 32 L59 39 L65 43 L57 45 L62 51 L53 49 Z" fill="#12041f" stroke="#c084fc" stroke-width="1.25" stroke-linejoin="round"/>
+          <path d="M28 47 L22 55 L30 57 L26 65 L35 64 L40 71 L45 64 L54 65 L50 57 L58 55 L52 47 Z" fill="#140422" stroke="#f43f5e" stroke-width="1.2" stroke-linejoin="round"/>
+          <!-- Tiny Cute-Horror Forehead Crescent Sigil -->
+          <path d="M38.5 26.5 a2.4 2.4 0 1 0 2.6 3.4 a1.9 1.9 0 1 1 -2.6 -3.4 Z" fill="#f43f5e"/>
+        </g>
+
         <!-- Ethereal Body + Cute Little Paws -->
         <path d="M27 46c0 12 4 21 13 24 9-3 13-12 13-24-4 3-22 3-26 0Z" fill="url(#spiritBody)" stroke="#a855f7" stroke-opacity="0.6" stroke-width="1.15"/>
         <ellipse class="mina-paw-l" cx="33" cy="61" rx="4" ry="3" fill="#090512" stroke="#c084fc" stroke-opacity="0.6" stroke-width="1"/>
         <ellipse class="mina-paw-r" cx="47" cy="61" rx="4" ry="3" fill="#090512" stroke="#c084fc" stroke-opacity="0.6" stroke-width="1"/>
+
+        <!-- Outstretched Sharp Glowing Horror Claws (visible in Beast Mode!) -->
+        <g class="luka-beast-claws">
+          <path d="M25 56 L19 62 M28 58 L23 65 M31 60 L28 67" stroke="#fda4af" stroke-width="1.9" stroke-linecap="round"/>
+          <path d="M55 56 L61 62 M52 58 L57 65 M49 60 L52 67" stroke="#fda4af" stroke-width="1.9" stroke-linecap="round"/>
+        </g>
 
         <!-- Rosy Blush Cheeks -->
         <g class="mina-blush">
@@ -525,17 +558,30 @@ function renderLukaSvg() {
           <circle cx="45.2" cy="38" r="0.7" fill="#ffffff"/>
         </g>
 
-        <!-- Emotion 6: Wild Witch-Beast Glowing Crimson-Gold Eyes + Sharp Fangs -->
+        <!-- Emotion 6: Furry Cute-Horror Wild Beast Glowing Eyes + Snarling Fanged Grin -->
         <g class="spirit-eyes-beast">
-          <path d="M28 33.5 L38 36.8 L30.5 39.2 Z" fill="#f43f5e"/>
-          <path d="M52 33.5 L42 36.8 L49.5 39.2 Z" fill="#f43f5e"/>
-          <circle cx="33.2" cy="36.6" r="1.35" fill="#fef08a"/>
-          <circle cx="46.8" cy="36.6" r="1.35" fill="#fef08a"/>
+          <!-- Shadowed Horror Eye Sockets -->
+          <ellipse cx="32.8" cy="36.2" rx="5.6" ry="4.5" fill="#06010c" opacity="0.88"/>
+          <ellipse cx="47.2" cy="36.2" rx="5.6" ry="4.5" fill="#06010c" opacity="0.88"/>
+          <!-- Glowing Crimson-Magenta Horror-Cute Eyes -->
+          <ellipse cx="33" cy="36.4" rx="4.6" ry="3.7" fill="#f43f5e"/>
+          <ellipse cx="47" cy="36.4" rx="4.6" ry="3.7" fill="#f43f5e"/>
+          <!-- Blazing Golden Slit Pupils + Cute Highlight Dot -->
+          <ellipse cx="33.2" cy="36.4" rx="1.2" ry="3.2" fill="#fef08a"/>
+          <ellipse cx="46.8" cy="36.4" rx="1.2" ry="3.2" fill="#fef08a"/>
+          <circle cx="34.9" cy="34.7" r="1.1" fill="#ffffff"/>
+          <circle cx="48.5" cy="34.7" r="1.1" fill="#ffffff"/>
+          <!-- Fierce Furrowed Monster Brows -->
+          <path d="M26.8 31.2 L38.4 34.8 M53.2 31.2 L41.6 34.8" stroke="#fda4af" stroke-width="2.1" stroke-linecap="round"/>
         </g>
         <g class="mina-beast-fangs">
-          <path d="M32 42.8 Q40 48.8 48 42.8 Q40 45.2 32 42.8 Z" fill="#450a1e"/>
-          <path d="M34 43.2 L35.6 47.4 L37.3 43.6 Z" fill="#ffffff"/>
-          <path d="M46 43.2 L44.4 47.4 L42.7 43.6 Z" fill="#ffffff"/>
+          <!-- Wide Stitched Cute-Horror Grin + 4 Sharp Fangs -->
+          <path d="M29.5 42.4 Q40 50.6 50.5 42.4 Q40 45.8 29.5 42.4 Z" fill="#3b0719" stroke="#f43f5e" stroke-width="0.9"/>
+          <path d="M32 43.1 L33.8 48.2 L35.8 43.8 Z" fill="#ffffff"/>
+          <path d="M37.5 44.1 L38.7 46.8 L39.8 44.2 Z" fill="#ffffff"/>
+          <path d="M42.5 44.1 L41.3 46.8 L40.2 44.2 Z" fill="#ffffff"/>
+          <path d="M48 43.1 L46.2 48.2 L44.2 43.8 Z" fill="#ffffff"/>
+          <path d="M37.5 47.4 Q40 49.4 42.5 47.4" fill="none" stroke="#f472b6" stroke-width="1.3" stroke-linecap="round"/>
         </g>
 
         <!-- Emotion 7: Peaceful Closed Sleeping Eyelids (u u) -->

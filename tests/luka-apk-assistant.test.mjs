@@ -921,6 +921,30 @@ test("APK 12: Motioned Graphical Insights, Custom Arcane Date/Month Pickers (Zer
   assert.match(mockContainer.innerHTML, /insights-wave-line/);
   assert.match(mockContainer.innerHTML, /insightsDayInspector/);
   assert.match(mockContainer.innerHTML, /insights-spectrum-bar/);
+  assert.match(mockContainer.innerHTML, /ins-hero-layout/);
+  assert.match(mockContainer.innerHTML, /ins-kpi-grid/);
+  assert.match(mockContainer.innerHTML, /data-ins-range="7"/);
+  assert.match(mockContainer.innerHTML, /data-ins-range="14"/);
+  assert.match(mockContainer.innerHTML, /ins-month-stats-grid/);
+
+  // 3b. Mobile topbar replaces hamburger with Black Cat Logo while Desktop sidebar remains untouched
+  const idxHtml = fs.readFileSync("index.html", "utf8");
+  const compSrc = fs.readFileSync("src/views/components.js", "utf8");
+  const cssSrc = fs.readFileSync("styles/app.css", "utf8");
+  assert.match(idxHtml, /class="mobile-cat-logo-btn"/);
+  assert.match(compSrc, /renderCatBrandMark\(\)/);
+  assert.equal(/icon\(mobileDrawerOpen \? "Close" : "Menu"/.test(compSrc), false);
+  assert.match(cssSrc, /\.span-3\s*\{/);
+  assert.match(cssSrc, /\.span-5\s*\{/);
+  assert.match(cssSrc, /\.span-7\s*\{/);
+
+  // 3c. Furry Cute-Horror 5-min Wild Beast SVG layers present
+  const catSrc = fs.readFileSync("src/views/catSpirit.js", "utf8");
+  assert.match(catSrc, /luka-beast-horns/);
+  assert.match(catSrc, /luka-beast-fur-cheeks/);
+  assert.match(catSrc, /luka-beast-fur-inner/);
+  assert.match(catSrc, /luka-beast-tail/);
+  assert.match(catSrc, /luka-beast-claws/);
 
   // 4. Luka 1x-Tap Hit Reaction (Even While Sleeping!) & Continuous-Hit Emotional -> Angry -> Wild Beast Escalation
   const { computeLukaHitReaction } = await import("../src/domain/minaBrain.js");
