@@ -10,11 +10,12 @@
 
 import { isNativeAndroidApk } from "./nativeAndroid.js";
 
-export const LUKA_CHIPMUNK_PITCH = 1.62;
-export const LUKA_ENGLISH_RATE = 0.86;
-export const LUKA_SINHALA_RATE = 0.82;
+// Alvin-style cheeky BOY chipmunk voice (male Android TTS voice pitch-shifted to 1.74x at clear relaxed speed!)
+export const LUKA_CHIPMUNK_PITCH = 1.74;
+export const LUKA_ENGLISH_RATE = 0.88;
+export const LUKA_SINHALA_RATE = 0.84;
 
-const VOICE_OUT_KEY = "my2027_apk_luka_voice_out_v1";
+const VOICE_OUT_KEY = "my2027_apk_luka_voice_out_v2";
 const VOICE_LANG_KEY = "my2027_apk_luka_voice_lang_v1";
 const AUTO_LAST_LANG_KEY = "my2027_apk_luka_last_lang_v1";
 
@@ -280,7 +281,6 @@ export async function speakLukaCatVoice(text, opts = {}) {
   const ttsLang = isSinhala ? "si-LK" : "en-US";
   const rate = isSinhala ? LUKA_SINHALA_RATE : LUKA_ENGLISH_RATE;
   const pitch = LUKA_CHIPMUNK_PITCH;
-  if (opts.chirp !== false) playCuteCatChirp();
 
   const notifyStart = () => {
     try {
@@ -297,8 +297,8 @@ export async function speakLukaCatVoice(text, opts = {}) {
     }
   };
 
-  // 1. Primary (Android APK): Direct Native Speaker TTS (`LukaSpeech.speakChipmunk`)
-  // Uses USAGE_MEDIA AudioAttributes, AudioFocus, post-mic release settle & locale waterfall -> ALWAYS audible!
+  // 1. Primary (Android APK): Direct Native Alvin Boy-Chipmunk Speaker TTS (`LukaSpeech.speakChipmunk`)
+  // NOTE: Skip WebView AudioContext chirp when using native TTS so WebView never competes for Android AudioFocus!
   const LukaNative = win?.Capacitor?.Plugins?.LukaSpeech;
   if (LukaNative && typeof LukaNative.speakChipmunk === "function") {
     notifyStart();
@@ -316,6 +316,8 @@ export async function speakLukaCatVoice(text, opts = {}) {
       // Fall through cleanly to community TextToSpeech plugin!
     }
   }
+
+  if (opts.chirp !== false) playCuteCatChirp();
 
   // 2. Fallback: `@capacitor-community/text-to-speech` (WITHOUT quiet "ambient" category!)
   const TTS = win?.Capacitor?.Plugins?.TextToSpeech;

@@ -680,6 +680,7 @@ test("APK 10: Full Autonomous App CRUD (Timetable Create/Edit/Delete, Multi-Acti
   );
   assert.ok(pluginJava.includes("public void postJson(PluginCall call)"));
   assert.ok(pluginJava.includes("public void speakChipmunk(PluginCall call)"));
+  assert.ok(pluginJava.includes("selectBoyChipmunkVoice"));
   assert.ok(pluginJava.includes("USAGE_MEDIA"));
   assert.ok(pluginJava.includes("requestMediaAudioFocus"));
 

@@ -40,7 +40,9 @@ import {
 } from "../services/lukaAgentActions.js";
 import {
   getVoiceInputLang,
+  isLukaVoiceOutputEnabled,
   listenLukaVoiceCommand,
+  setLukaVoiceOutputEnabled,
   setVoiceInputLang,
   speakLukaCatVoice,
   stopLukaCatVoice,
@@ -154,9 +156,11 @@ function pickRandom(arr) {
  */
 function renderChatMarkdown(text) {
   return esc(String(text || ""))
+    .replace(/^#{1,4}\s+/gm, "")
     .replace(/`([^`\n]+)`/g, "<code>$1</code>")
     .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
     .replace(/(^|\n)[-*]\s+/g, "$1• ")
+    .replace(/\n{3,}/g, "\n\n")
     .replace(/\n/g, "<br>");
 }
 
@@ -1676,9 +1680,16 @@ export class BlackCatSpirit {
       decision: res.decision || null,
       duration: res.englishTip ? 9500 : 7500,
       trackIgnore: false,
-      speakAloud: true,
-      speechLang: res.lang,
+      speakAloud: false,
     });
+    if (spokenOut && isLukaVoiceOutputEnabled()) {
+      speakLukaCatVoice(spokenOut, {
+        lang: res.lang,
+        force: true,
+        onStart: () => this.setSpeakingMotion(true),
+        onEnd: () => this.setSpeakingMotion(false),
+      });
+    }
     if (this.open) {
       this.renderPopover();
       this.positionPopover();
@@ -2095,7 +2106,8 @@ export class BlackCatSpirit {
         <div class="actions" style="gap:4px">
           ${
             isApk
-              ? `<button type="button" class="btn small ghost" data-chat-expand title="${this.fullChatMode ? "Compact view" : "Expand full chat"}">${this.fullChatMode ? "⤡" : "⤢"}</button>
+              ? `<button type="button" class="btn small ghost" data-voice-out-toggle title="Toggle Luka Alvin chipmunk voice">${isLukaVoiceOutputEnabled() ? "🔊" : "🔇"}</button>
+                 <button type="button" class="btn small ghost" data-chat-expand title="${this.fullChatMode ? "Compact view" : "Expand full chat"}">${this.fullChatMode ? "⤡" : "⤢"}</button>
                  <button type="button" class="btn small ghost" data-chat-clear title="Start new chat">↺</button>`
               : ""
           }
@@ -2253,6 +2265,12 @@ export class BlackCatSpirit {
       this.fullChatMode = false;
       this.setOpen(false);
     });
+    this.popoverEl.querySelector("[data-voice-out-toggle]")?.addEventListener("click", () => {
+      const next = !isLukaVoiceOutputEnabled();
+      setLukaVoiceOutputEnabled(next);
+      if (!next) stopLukaCatVoice();
+      this.renderPopover();
+    });
     this.popoverEl.querySelector("[data-chat-expand]")?.addEventListener("click", () => {
       this.fullChatMode = !this.fullChatMode;
       this.renderPopover();
@@ -2346,10 +2364,13 @@ export class BlackCatSpirit {
           actions: this.chatReply?.actionsExecuted || (this.chatReply?.actionExecuted ? [this.chatReply.actionExecuted] : []),
           englishTip: this.chatReply?.englishTip || null,
         });
+        if (this.isSleeping()) this.setSleepMode(false);
         if (this.chatReply?.actionExecuted) this.triggerActingMotion();
-        if (this.chatReply?.reply && !this.isSleeping()) {
-          speakLukaCatVoice(this.chatReply.spoken || this.chatReply.reply, {
+        const textToSpeak = this.chatReply?.spoken || this.chatReply?.reply;
+        if (textToSpeak && isLukaVoiceOutputEnabled()) {
+          speakLukaCatVoice(textToSpeak, {
             lang: this.chatReply.lang,
+            force: true,
             onStart: () => this.setSpeakingMotion(true),
             onEnd: () => this.setSpeakingMotion(false),
           });

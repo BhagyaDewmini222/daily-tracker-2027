@@ -15,6 +15,7 @@ import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
 import android.speech.tts.TextToSpeech;
 import android.speech.tts.UtteranceProgressListener;
+import android.speech.tts.Voice;
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.PermissionState;
@@ -34,6 +35,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -177,7 +179,64 @@ public class LukaSpeechPlugin extends Plugin {
         } catch (Exception ignored) {}
     }
 
-    private void applyBestTtsLocale(TextToSpeech engine, String requestedTag) {
+    /**
+     * Picks a MALE voice on Android TTS when available and pitches it up (~1.74x) —
+     * the exact classic "Alvin & the Chipmunks" boy-chipmunk studio effect!
+     * Prefers fast zero-latency local male voices, then network male voices, then clean default.
+     */
+    private void selectBoyChipmunkVoice(TextToSpeech engine, Locale targetLocale) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP || engine == null || targetLocale == null) {
+            return;
+        }
+        try {
+            Set<Voice> voices = engine.getVoices();
+            if (voices == null || voices.isEmpty()) return;
+
+            String wantLang = targetLocale.getLanguage().toLowerCase(Locale.ROOT);
+            Voice bestVoice = null;
+            int bestScore = -1;
+
+            for (Voice v : voices) {
+                if (v == null || v.getLocale() == null) continue;
+                String vLang = v.getLocale().getLanguage().toLowerCase(Locale.ROOT);
+                if (!vLang.equals(wantLang)) continue;
+
+                String name = v.getName() != null ? v.getName().toLowerCase(Locale.ROOT) : "";
+                boolean isMale =
+                    name.contains("male") ||
+                    name.contains("boy") ||
+                    name.contains("-tpd-") ||
+                    name.contains("-iom-") ||
+                    name.contains("-iol-") ||
+                    name.contains("-iob-") ||
+                    name.contains("-rjs-") ||
+                    name.contains("-gbd-") ||
+                    name.contains("-gbb-") ||
+                    name.contains("-fis-") ||
+                    name.contains("-sfg-") ||
+                    name.contains("#male");
+
+                int score = 0;
+                if (isMale) score += 20;
+                if (!v.isNetworkConnectionRequired()) score += 6;
+                if (v.getLocale().getCountry().equalsIgnoreCase(targetLocale.getCountry())) score += 4;
+                if (v.getQuality() >= Voice.QUALITY_NORMAL) score += 2;
+
+                if (score > bestScore) {
+                    bestScore = score;
+                    bestVoice = v;
+                }
+            }
+
+            if (bestVoice != null && bestScore >= 20) {
+                engine.setVoice(bestVoice);
+            }
+        } catch (Exception ignored) {
+            // Keep default locale voice safely
+        }
+    }
+
+    private Locale applyBestTtsLocale(TextToSpeech engine, String requestedTag) {
         Locale[] candidates = new Locale[] {
             Locale.forLanguageTag(requestedTag != null && !requestedTag.isEmpty() ? requestedTag : "en-US"),
             Locale.US,
@@ -190,24 +249,26 @@ public class LukaSpeechPlugin extends Plugin {
                 int avail = engine.isLanguageAvailable(loc);
                 if (avail >= TextToSpeech.LANG_AVAILABLE) {
                     engine.setLanguage(loc);
-                    return;
+                    return loc;
                 }
             } catch (Exception ignored) {}
         }
+        Locale def = Locale.getDefault();
         try {
-            engine.setLanguage(Locale.getDefault());
+            engine.setLanguage(def);
         } catch (Exception ignored) {}
+        return def;
     }
 
     /**
-     * Direct Native Android Chipmunk Speaker TTS (`USAGE_MEDIA` + AudioFocus + Locale Waterfall).
+     * Direct Native Android Boy-Chipmunk ("Alvin") Speaker TTS (`USAGE_MEDIA` + AudioFocus + Male Voice Pitch-Shift).
      */
     @PluginMethod
     public void speakChipmunk(PluginCall call) {
         final String text = call.getString("text", "").trim();
         final String lang = call.getString("lang", "en-US");
-        final float pitch = Math.max(0.5f, Math.min(2.0f, call.getFloat("pitch", 1.62f)));
-        final float rate = Math.max(0.4f, Math.min(2.0f, call.getFloat("rate", 0.86f)));
+        final float pitch = Math.max(0.5f, Math.min(2.0f, call.getFloat("pitch", 1.74f)));
+        final float rate = Math.max(0.4f, Math.min(2.0f, call.getFloat("rate", 0.88f)));
 
         if (text.isEmpty()) {
             JSObject out = new JSObject();
@@ -218,7 +279,7 @@ public class LukaSpeechPlugin extends Plugin {
 
         // Wait briefly if mic JUST closed so Android Audio HAL finishes switching back to speaker!
         long sinceMic = System.currentTimeMillis() - lastMicEndedAtMs;
-        long delayMs = (sinceMic >= 0 && sinceMic < 240L) ? (240L - sinceMic) : 0L;
+        long delayMs = (sinceMic >= 0 && sinceMic < 260L) ? (260L - sinceMic) : 0L;
 
         Runnable doSpeak = () -> {
             if (nativeTts == null || !ttsReady) {
@@ -226,17 +287,16 @@ public class LukaSpeechPlugin extends Plugin {
                 return;
             }
             try {
-                // Ensure microphone is fully released before speaker playback!
                 if (!isListening && recognizer != null) {
                     destroyRecognizer();
                 }
                 requestMediaAudioFocus();
-                applyBestTtsLocale(nativeTts, lang);
+                Locale chosenLoc = applyBestTtsLocale(nativeTts, lang);
+                selectBoyChipmunkVoice(nativeTts, chosenLoc);
                 nativeTts.setPitch(pitch);
                 nativeTts.setSpeechRate(rate);
 
                 String uttId = "luka_utt_" + System.currentTimeMillis();
-                // Resolve any previous interrupted TTS promise cleanly
                 for (Map.Entry<String, PluginCall> entry : pendingTtsCalls.entrySet()) {
                     PluginCall prev = pendingTtsCalls.remove(entry.getKey());
                     if (prev != null) {
@@ -255,6 +315,20 @@ public class LukaSpeechPlugin extends Plugin {
                     result = nativeTts.speak(text, TextToSpeech.QUEUE_FLUSH, params, uttId);
                 } else {
                     result = nativeTts.speak(text, TextToSpeech.QUEUE_FLUSH, null);
+                }
+
+                // Safety retry at slightly gentler pitch with default voice if custom voice/pitch failed!
+                if (result != TextToSpeech.SUCCESS) {
+                    applyBestTtsLocale(nativeTts, lang);
+                    nativeTts.setPitch(1.55f);
+                    nativeTts.setSpeechRate(0.90f);
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                        Bundle retryParams = new Bundle();
+                        retryParams.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f);
+                        result = nativeTts.speak(text, TextToSpeech.QUEUE_FLUSH, retryParams, uttId);
+                    } else {
+                        result = nativeTts.speak(text, TextToSpeech.QUEUE_FLUSH, null);
+                    }
                 }
 
                 if (result != TextToSpeech.SUCCESS) {

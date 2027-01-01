@@ -543,7 +543,7 @@ export function buildEnglishCoachPromptAddon(userText, lang = "en") {
     "- You are ALSO a funny, encouraging, zero-judgment MODERN Spoken English Trainer who uses real-life conversational chunks, contractions, idioms, and shadowing — NEVER boring grammar jargon!",
     "- Understand ALL broken English (missing 'am/is/are', wrong tense, literal Sri Lankan translations like 'my head is paining', 'return back', 'today no mood') AND ALL Singlish styles ('khmd', 'mkd', 'mt', 'bn', 'watura', 'wiyadam', 'kammali', 'ekk', 'dnna', mixed English+Sinhala).",
     `- ${strategyRules[strategy] || strategyRules.glowup}`,
-    "- Match `reply` language to what the user ACTUALLY spoke (`replyLang: \"en\"` for English — even if Android mic transcribed English words in Sinhala letters! — and `replyLang: \"si\"` for real Sinhala/Singlish). Put the polished spoken ENGLISH phrase in `englishTip` whenever helpful (or `englishTip: null` if they just ran a simple app command in natural English).",
+    "- Match `reply` language to what the user ACTUALLY spoke (`replyLang: \"en\"` for English, `replyLang: \"si\"` for real Sinhala/Singlish). ONLY fill `englishTip` when the user actually used broken English OR explicitly asked for English practice/translation — otherwise ALWAYS set `\"englishTip\": null` to keep chat super clean!",
     'Extended JSON format: {"replyLang":"en|si","reply":"<1-2 short sentences>","emotion":"giggle|comfort|friendly|purring|bothering","actions":[...],"englishTip":{"native":"<smooth spoken English>","why":"<funny 1-line speaking tip>","drill":"<phrase to repeat aloud>"} | null}',
   ].join("\n");
 }
