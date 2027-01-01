@@ -37,7 +37,9 @@ import {
   parseLocalVoiceOrTextCommand,
 } from "../services/lukaAgentActions.js";
 import {
+  getVoiceInputLang,
   listenLukaVoiceCommand,
+  setVoiceInputLang,
   speakLukaCatVoice,
   stopLukaCatVoice,
   stopLukaVoiceListening,
@@ -543,6 +545,7 @@ export class BlackCatSpirit {
     this.open = false;
     this.oracleResult = null;
     this.chatReply = null;
+    this.chatLog = [];
     this.chatThinking = false;
 
     // Velocity-eased real-cat roaming & 10-second catch state
@@ -1550,6 +1553,13 @@ export class BlackCatSpirit {
     }, 950);
   }
 
+  pushChatMessage(role, text, meta = {}) {
+    const clean = String(text || "").trim();
+    if (!clean) return;
+    this.chatLog.push({ role, text: clean, ...meta });
+    while (this.chatLog.length > 6) this.chatLog.shift();
+  }
+
   /* ------------------------ APK Background Voice Handler ------------------ */
 
   async handleVoiceCommand() {
@@ -1573,14 +1583,21 @@ export class BlackCatSpirit {
     this.isListeningVoice = true;
     this.dockEl?.classList.add("luka-listening", "luka-state-listening");
     if (this.open) this.renderPopover();
-    this.speak("Listening silently… speak in English, Singlish or සිංහල! 🐾🎤", {
-      duration: 12000,
-      trackIgnore: false,
-      forceWhileSleeping: true,
-    });
+    const voiceLang = getVoiceInputLang();
+    this.speak(
+      voiceLang === "si-LK"
+        ? "සිංහලෙන් කියන්න… ලූකා අහගෙන ඉන්නේ! 🐾🎤"
+        : "Listening in English… speak to Luka! 🐾🎤",
+      {
+        duration: 12000,
+        trackIgnore: false,
+        forceWhileSleeping: true,
+      }
+    );
 
-    // Background native bilingual listening (Sinhala + English simultaneously, ZERO Google popup!)
+    // Background native listening using the user's Voice-Only EN / සිං choice (ZERO Google popup!)
     const heard = await listenLukaVoiceCommand({
+      lang: voiceLang,
       commandMatcher: parseLocalVoiceOrTextCommand,
       onSpeechStart: () => {
         this.dockEl?.classList.add("luka-heard-speech");
@@ -1622,6 +1639,12 @@ export class BlackCatSpirit {
     });
     this.setThinkingMotion(false);
     this.chatReply = res;
+    this.pushChatMessage("user", heard.transcript);
+    this.pushChatMessage("luka", res.reply, {
+      poweredBy: res.poweredBy,
+      actions: res.actionsExecuted || (res.actionExecuted ? [res.actionExecuted] : []),
+      englishTip: res.englishTip || null,
+    });
     if (res.emotion) this.setEmotion(res.emotion, 4500);
     if (res.actionExecuted) this.triggerActingMotion();
     else this.celebrate();
@@ -2021,6 +2044,7 @@ export class BlackCatSpirit {
     const sleeping = this.isSleeping();
 
     const isApk = isNativeAndroidApk();
+    const voiceLang = isApk ? getVoiceInputLang() : "en-US";
     const coach = isApk ? getEnglishCoachProfile() : null;
     const coachRank = coach ? computeEnglishCoachRank(coach.xp) : null;
 
@@ -2029,7 +2053,7 @@ export class BlackCatSpirit {
         <div class="actions" style="gap:6px">
           ${icon("Sparkle", 15)}
           <strong>Luka</strong>
-          ${isLukaNvidiaAiReady() ? `<span class="badge badge-ok" title="Autonomous AI Active">AI</span>` : ""}
+          ${isLukaNvidiaAiReady() ? `<span class="badge badge-ok" title="Live NVIDIA AI Active">AI</span>` : ""}
           ${coachRank ? `<span class="badge" title="Spoken English Fluency Rank">${esc(coachRank.title)}</span>` : `<span class="badge tabular" title="Luka's affection">♥ ${affection}</span>`}
         </div>
         <div class="actions" style="gap:4px">
@@ -2042,7 +2066,7 @@ export class BlackCatSpirit {
       <div class="xs muted" style="margin-bottom:8px">
         ${
           isApk
-            ? "Auto EN · Singlish · සිංහල · App Automation + Spoken English Coach"
+            ? "Live AI Assistant · Text auto-detects EN / Singlish / සිංහල"
             : "Rub Luka to pet · Hold 1s &amp; drag to move · Double-tap for menu · Ignore 1m = Wild Beast!"
         }
       </div>
@@ -2051,64 +2075,75 @@ export class BlackCatSpirit {
         isApk
           ? `<div class="actions" style="margin-bottom:8px;gap:6px">
               <button type="button" class="btn small primary" data-spirit-voice style="flex:1">
-                ${this.isListeningVoice ? "⏹ Listening… tap to stop" : "🎤 Talk to Luka (Auto Language)"}
+                ${this.isListeningVoice ? "⏹ Listening… tap to stop" : `🎤 Talk (${voiceLang === "si-LK" ? "සිංහල" : "English"})`}
+              </button>
+              <button type="button" class="btn small" data-voice-lang-toggle title="Voice recognition language only (text chat stays auto-detect!)">
+                ${voiceLang === "si-LK" ? "🎤 සිං" : "🎤 EN"}
               </button>
             </div>`
           : ""
       }
 
+      ${
+        this.chatLog.length > 0
+          ? `<div class="luka-live-chat" id="lukaLiveChat">
+              ${this.chatLog
+                .slice(-4)
+                .map(
+                  (m) => `
+                  <div class="luka-msg ${m.role === "user" ? "luka-msg-user" : "luka-msg-ai"}">
+                    ${
+                      m.role === "luka"
+                        ? `<div class="row" style="gap:6px;margin-bottom:2px">
+                            <span class="xs text-accent" style="font-weight:700">✦ Luka</span>
+                            ${
+                              m.actions?.length
+                                ? `<span class="xs text-ok" style="font-weight:700">✓ Done (${esc(m.actions.join(", "))})</span>`
+                                : m.poweredBy === "nvidia-ai"
+                                  ? `<span class="xs text-ok" style="font-weight:700">Live AI</span>`
+                                  : ""
+                            }
+                          </div>`
+                        : ""
+                    }
+                    <div class="xs" style="line-height:1.45">${esc(m.text)}</div>
+                  </div>`
+                )
+                .join("")}
+            </div>`
+          : ""
+      }
+
+      ${
+        this.chatThinking
+          ? `<div class="inner-tile" style="margin-bottom:8px;border-color:var(--orchid-400)">
+              <div class="xs text-accent" style="font-weight:700">✦ Luka is thinking &amp; working… ✨</div>
+            </div>`
+          : this.chatReply?.englishTip?.native
+            ? `<div class="luka-en-tip-box" style="margin-bottom:8px">
+                <div class="xs text-warn" style="font-weight:700">🎓 Smooth English Glow-Up</div>
+                <div class="xs" style="margin-top:2px;font-weight:700;color:var(--text-primary)">“${esc(this.chatReply.englishTip.native)}”</div>
+                ${this.chatReply.englishTip.why ? `<div class="xs muted" style="margin-top:2px">${esc(this.chatReply.englishTip.why)}</div>` : ""}
+                ${
+                  isApk
+                    ? `<div class="actions" style="margin-top:6px;gap:6px">
+                        <button type="button" class="btn small" data-coach-speak-tip style="flex:1">🔊 Hear &amp; Shadow</button>
+                        <button type="button" class="btn small primary" data-coach-echo-tip style="flex:1">🎤 Say It Back</button>
+                      </div>`
+                    : ""
+                }
+              </div>`
+            : ""
+      }
+
       <form id="askLukaForm" class="actions" style="margin-bottom:10px;gap:6px">
         <input id="askLukaInput" class="field" style="flex:1;min-height:36px;padding:6px 10px" placeholder="${
           isApk
-            ? "Speak or type anything — Luka automates & coaches…"
+            ? "Chat or command (auto EN / Singlish / සිංහල)…"
             : "Ask Luka anything (plan, mood, budget, advice)…"
         }" maxlength="220" ${this.chatThinking ? "disabled" : ""}>
         <button type="submit" class="btn small primary" ${this.chatThinking ? "disabled" : ""}>${this.chatThinking ? "…" : "Send"}</button>
       </form>
-
-      ${
-        this.chatThinking
-          ? `<div class="inner-tile" style="margin-bottom:10px;border-color:var(--orchid-400)">
-              <div class="xs text-accent" style="font-weight:700">✦ Luka is thinking… ✨</div>
-            </div>`
-          : this.chatReply
-          ? `<div class="inner-tile" style="margin-bottom:10px;border-color:var(--orchid-400)">
-              <div class="row" style="gap:6px">
-                <div class="xs text-accent" style="font-weight:700">✦ Luka says:</div>
-                ${this.chatReply.actionExecuted ? `<span class="xs text-ok" style="font-weight:700">✓ Automated</span>` : this.chatReply.poweredBy === "nvidia-ai" ? `<span class="xs text-ok" style="font-weight:700">AI</span>` : ""}
-              </div>
-              <div class="xs" style="margin-top:3px;line-height:1.45">${esc(this.chatReply.reply)}</div>
-              ${
-                this.chatReply.englishTip?.native
-                  ? `<div class="luka-en-tip-box">
-                      <div class="xs text-warn" style="font-weight:700">🎓 Smooth English Glow-Up</div>
-                      <div class="xs" style="margin-top:2px;font-weight:700;color:var(--text-primary)">“${esc(this.chatReply.englishTip.native)}”</div>
-                      ${
-                        this.chatReply.englishTip.why
-                          ? `<div class="xs muted" style="margin-top:2px">${esc(this.chatReply.englishTip.why)}</div>`
-                          : ""
-                      }
-                      ${
-                        isApk
-                          ? `<div class="actions" style="margin-top:6px;gap:6px">
-                              <button type="button" class="btn small" data-coach-speak-tip style="flex:1">🔊 Hear &amp; Shadow</button>
-                              <button type="button" class="btn small primary" data-coach-echo-tip style="flex:1">🎤 Say It Back</button>
-                            </div>`
-                          : ""
-                      }
-                    </div>`
-                  : ""
-              }
-              ${
-                this.chatReply.decision
-                  ? `<button type="button" class="btn small primary" data-reply-act style="margin-top:7px">${esc(
-                      this.chatReply.decision.actionLabel
-                    )} →</button>`
-                  : ""
-              }
-            </div>`
-          : ""
-      }
 
       <div class="spirit-rec-box">
         <div class="xs text-accent" style="font-weight:700;text-transform:uppercase;letter-spacing:0.07em">Next Smart Move</div>
@@ -2154,6 +2189,11 @@ export class BlackCatSpirit {
       if (!this.isListeningVoice) this.setOpen(false);
       this.handleVoiceCommand();
     });
+    this.popoverEl.querySelector("[data-voice-lang-toggle]")?.addEventListener("click", () => {
+      const next = getVoiceInputLang() === "si-LK" ? "en-US" : "si-LK";
+      setVoiceInputLang(next);
+      this.renderPopover();
+    });
     this.popoverEl.querySelector("[data-coach-speak-tip]")?.addEventListener("click", () => {
       const phrase = this.chatReply?.englishTip?.drill || this.chatReply?.englishTip?.native;
       if (phrase) {
@@ -2166,6 +2206,7 @@ export class BlackCatSpirit {
       }
     });
     this.popoverEl.querySelector("[data-coach-echo-tip]")?.addEventListener("click", () => {
+      setVoiceInputLang("en-US");
       this.setOpen(false);
       this.handleVoiceCommand();
     });
@@ -2173,6 +2214,8 @@ export class BlackCatSpirit {
       e.preventDefault();
       const inp = this.popoverEl.querySelector("#askLukaInput");
       const q = (inp?.value || "").trim();
+      if (!q) return;
+      this.pushChatMessage("user", q);
       if (isNativeAndroidApk()) {
         this.chatThinking = true;
         this.setThinkingMotion(true);
@@ -2184,6 +2227,11 @@ export class BlackCatSpirit {
         });
         this.chatThinking = false;
         this.setThinkingMotion(false);
+        this.pushChatMessage("luka", this.chatReply?.reply, {
+          poweredBy: this.chatReply?.poweredBy,
+          actions: this.chatReply?.actionsExecuted || (this.chatReply?.actionExecuted ? [this.chatReply.actionExecuted] : []),
+          englishTip: this.chatReply?.englishTip || null,
+        });
         if (this.chatReply?.actionExecuted) this.triggerActingMotion();
         if (this.chatReply?.reply && !this.isSleeping()) {
           speakLukaCatVoice(this.chatReply.reply, {
@@ -2194,11 +2242,14 @@ export class BlackCatSpirit {
         }
       } else {
         this.chatReply = askLukaBrain(q, this.store.state, this.store.ui);
+        this.pushChatMessage("luka", this.chatReply?.reply);
       }
       this.setEmotion(this.chatReply?.emotion || "giggle", 3000);
       this.celebrate();
       this.renderPopover();
       this.positionPopover();
+      const logEl = this.popoverEl.querySelector("#lukaLiveChat");
+      if (logEl) logEl.scrollTop = logEl.scrollHeight;
     });
     this.popoverEl.querySelector("[data-reply-act]")?.addEventListener("click", () => {
       if (this.chatReply?.decision) this.executeDecision(this.chatReply.decision);

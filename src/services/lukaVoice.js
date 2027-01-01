@@ -183,13 +183,11 @@ export function setVoiceInputLang(lang) {
 }
 
 /**
- * Automatically selects the bilingual primary recognition locale:
- * Uses `si-LK` primary (paired with `EXTRA_ADDITIONAL_LANGUAGES = ["en-US", "si-LK", "en-LK"]`
- * and Android 14+ live language switching) because Google's Sri Lankan recognizer handles
- * BOTH Sinhala (`සිංහල`) AND English commands, whereas `en-US` alone cannot hear Sinhala!
+ * Returns the user's selected VOICE-ONLY recognition language (`en-US` or `si-LK`).
+ * Text chat ALWAYS remains 100% auto-detected across English, Broken English, Singlish, and Sinhala!
  */
 export function getAutoVoiceLocale() {
-  return "si-LK";
+  return getVoiceInputLang();
 }
 
 /**
@@ -397,7 +395,7 @@ export async function listenLukaVoiceCommand({
     return { ok: false, error: "Voice commands are available in the Android APK." };
   }
 
-  const primaryLanguage = lang || getAutoVoiceLocale();
+  const primaryLanguage = lang || getVoiceInputLang();
 
   // 1. Preferred: Custom Native Bilingual `LukaSpeech` Plugin (simultaneous Sinhala + English, zero popup!)
   const LukaSR = win?.Capacitor?.Plugins?.LukaSpeech;

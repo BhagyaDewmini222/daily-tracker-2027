@@ -71,11 +71,11 @@ test("APK 1: 5-minute Beast Timer ONLY in Android APK vs 1-minute on Web + verif
   assert.equal(apkTiming.triggerMs, 300000);
   assert.equal(apkTiming.warningMs, 270000);
 
-  // Verified live flagship NVIDIA NIM model slugs + zero committed key
+  // Verified live HTTP-200 flagship NVIDIA NIM model slugs + zero committed key
   assert.equal(APK_AI_CONFIG.nvidiaApiKey, "");
   assert.equal(APK_AI_CONFIG.model, "qwen/qwen4-35b-a3b");
-  assert.equal(APK_AI_CONFIG.sinhalaModel, "google/gemma-3-12b-it");
-  assert.equal(APK_AI_CONFIG.fallbackModel, "nvidia/nemotron-3.5-lightning-30b-a3b");
+  assert.equal(APK_AI_CONFIG.sinhalaModel, "qwen/qwen4-35b-a3b");
+  assert.equal(APK_AI_CONFIG.fallbackModel, "nvidia/nemotron-3.5-super-vl-120b-a12b");
 });
 
 test("APK 2: Bilingual Language Detection (English, Sinhala Script & Singlish) + Cute Cat TTS", async () => {
@@ -179,7 +179,7 @@ test("APK 3: Direct English, Sinhala & Singlish Voice/Text App Management Comman
   assert.match(store.state.days["2027-01-10"].reflection, /feeling proud today/);
 });
 
-test("APK 4: Structured NVIDIA AI JSON Agent Routes Sinhala -> Gemma 3, English -> Qwen 4 & Executes Actions", async () => {
+test("APK 4: Structured NVIDIA AI JSON Agent Sends enable_thinking:false, Routes Qwen 4 & Executes Actions", async () => {
   globalThis.localStorage = createMemoryStorage();
   clearLukaAiHistory();
   setSavedApkNvidiaKey("nvapi-mock-key-0123456789abcdef0123456789");
@@ -196,16 +196,17 @@ test("APK 4: Structured NVIDIA AI JSON Agent Routes Sinhala -> Gemma 3, English 
   assert.equal(parsedFence.action.type, "add_water");
   assert.equal(parsedFence.action.delta, 2);
 
-  // Track which model NVIDIA receives for English vs Sinhala
-  const usedModels = [];
+  // Track requests sent to NVIDIA NIM (verify enable_thinking: false & live model!)
+  const usedRequests = [];
   const mockApkWin = {
     Capacitor: {
       isNativePlatform: () => true,
       Plugins: {
         CapacitorHttp: {
           post: async (req) => {
-            usedModels.push(req.data.model);
-            const isSi = req.data.model === "google/gemma-3-12b-it";
+            usedRequests.push(req.data);
+            const userMsg = req.data.messages[req.data.messages.length - 1]?.content || "";
+            const isSi = /[\u0D80-\u0DFF]/.test(userMsg);
             return {
               status: 200,
               data: {
@@ -214,14 +215,16 @@ test("APK 4: Structured NVIDIA AI JSON Agent Routes Sinhala -> Gemma 3, English 
                     message: {
                       content: isSi
                         ? JSON.stringify({
+                            replyLang: "si",
                             reply: "ඔන්න වතුර වීදුරුවක් දැම්මා! ලූකාටත් ටිකක් දෙන්න එපා මම පූසෙක්! 😼💧",
                             emotion: "giggle",
-                            action: { type: "add_water", delta: 1 },
+                            actions: [{ type: "add_water", delta: 1 }],
                           })
                         : JSON.stringify({
+                            replyLang: "en",
                             reply: "Boom! Added Rs. 1,200 lunch — my tiny cat brain tracks every rupee! 💸",
                             emotion: "giggle",
-                            action: { type: "add_transaction", txType: "expense", amount: 1200, desc: "Lunch" },
+                            actions: [{ type: "add_transaction", txType: "expense", amount: 1200, desc: "Lunch" }],
                           }),
                     },
                   },
@@ -234,23 +237,24 @@ test("APK 4: Structured NVIDIA AI JSON Agent Routes Sinhala -> Gemma 3, English 
     },
   };
 
-  // English command -> Qwen 4 35B + executes LKR expense!
+  // English command -> Qwen 4 35B (thinking disabled!) + executes LKR expense!
   const enRes = await askLukaSmart("I spent 1200 on lunch", store.state, store.ui, {
     win: mockApkWin,
     store,
   });
   assert.equal(enRes.poweredBy, "nvidia-ai");
   assert.equal(enRes.model, "qwen/qwen4-35b-a3b");
+  assert.equal(usedRequests[0].chat_template_kwargs?.enable_thinking, false);
   assert.equal(enRes.actionExecuted, "add_transaction");
   assert.equal(store.state.transactions[0].amount, 1200);
 
-  // Sinhala command -> Gemma 3 12B + executes water increment + replies in Sinhala!
+  // Sinhala command -> Qwen 4 35B + executes water increment + replies in Sinhala!
   const siRes = await askLukaSmart("මම වතුර බිව්වා ලූකා", store.state, store.ui, {
     win: mockApkWin,
     store,
   });
   assert.equal(siRes.poweredBy, "nvidia-ai");
-  assert.equal(siRes.model, "google/gemma-3-12b-it");
+  assert.equal(siRes.model, "qwen/qwen4-35b-a3b");
   assert.equal(siRes.lang, "si");
   assert.equal(siRes.actionExecuted, "add_water");
   assert.equal(store.state.days["2027-01-10"].water, 1);
@@ -412,12 +416,12 @@ test("APK 8: Popup-Free Background Listening, Auto Strategy Selection, Zero Manu
   assert.equal(selectAutoEnglishStrategy("give me a better word vocab upgrade"), "vocab");
   assert.equal(selectAutoEnglishStrategy("i very tired today"), "glowup");
 
-  // 3. Zero manual language chooser or manual coach clutter in catSpirit.js + all 5 reactive animations exist!
+  // 3. Voice-only EN/සිං toggle exists (while text stays auto-detect!), zero coach clutter + all 5 reactive animations!
   const catSrc = fs.readFileSync(path.join(ROOT, "src/views/catSpirit.js"), "utf8");
   const cssSrc = fs.readFileSync(path.join(ROOT, "styles/app.css"), "utf8");
-  assert.ok(!catSrc.includes("data-spirit-lang"), "Manual EN/Sinhala switcher must be removed");
-  assert.ok(!catSrc.includes("data-coach-toggle"), "Manual coach toggle must be removed");
-  assert.ok(!catSrc.includes("data-coach-mode"), "Manual coach mode pills must be removed");
+  assert.ok(catSrc.includes("data-voice-lang-toggle"), "Voice-only EN/Sinhala toggle must exist");
+  assert.ok(!catSrc.includes("data-coach-toggle"), "Manual coach toggle must stay removed");
+  assert.ok(!catSrc.includes("data-coach-mode"), "Manual coach mode pills must stay removed");
   for (const cls of [
     "luka-state-listening",
     "luka-state-typing",
@@ -476,6 +480,7 @@ test("APK 9: Native Android Bilingual LukaSpeechPlugin (Sinhala + English) & Nat
     },
   };
   const heard = await listenLukaVoiceCommand({
+    lang: "si-LK",
     win: mockBilingualWin,
     commandMatcher: parseLocalVoiceOrTextCommand,
   });

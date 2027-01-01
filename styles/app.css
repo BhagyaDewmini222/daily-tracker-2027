@@ -4440,6 +4440,42 @@ html[data-perf="lite"] .cat-spirit-btn .spirit-svg {
   100% { transform: translateY(0) scale(1); }
 }
 
+/* Live Chat Bubbles inside Luka Menu */
+.luka-live-chat {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 165px;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  margin-bottom: 8px;
+  padding: 6px;
+  border-radius: 10px;
+  background: rgba(13, 5, 26, 0.72);
+  border: 1px solid rgba(168, 85, 247, 0.28);
+}
+
+.luka-msg {
+  padding: 7px 9px;
+  border-radius: 9px;
+  max-width: 92%;
+  overflow-wrap: anywhere;
+}
+
+.luka-msg-user {
+  align-self: flex-end;
+  background: rgba(124, 58, 237, 0.36);
+  border: 1px solid rgba(192, 132, 252, 0.45);
+  color: #ffffff;
+}
+
+.luka-msg-ai {
+  align-self: flex-start;
+  background: rgba(30, 12, 54, 0.88);
+  border: 1px solid rgba(168, 85, 247, 0.42);
+  color: var(--text-primary);
+}
+
 /* Smooth English Glow-Up Card inside Luka Menu */
 .luka-en-tip-box {
   margin-top: 8px;

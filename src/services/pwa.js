@@ -6,6 +6,8 @@
  * - Notifies when a newer Service Worker version is ready to activate.
  */
 
+import { isNativeAndroidApk } from "./nativeAndroid.js";
+
 export class PwaManager {
   constructor() {
     this.deferredPrompt = null;
@@ -72,7 +74,26 @@ export class PwaManager {
       this.emit();
     });
 
-    // Register Service Worker only on secure contexts (HTTPS or localhost)
+    // CRITICAL FOR ANDROID APK: All files are already bundled locally inside the APK!
+    // Never register sw.js in the APK — and actively clear any stale SW/caches from older APK installs
+    // so every APK update immediately loads fresh JS and the injected NVIDIA_API_KEY!
+    if (isNativeAndroidApk()) {
+      if ("serviceWorker" in navigator) {
+        navigator.serviceWorker
+          .getRegistrations()
+          .then((regs) => regs.forEach((r) => r.unregister().catch(() => {})))
+          .catch(() => {});
+      }
+      if (typeof caches !== "undefined" && caches.keys) {
+        caches
+          .keys()
+          .then((keys) => keys.forEach((k) => caches.delete(k).catch(() => {})))
+          .catch(() => {});
+      }
+      return;
+    }
+
+    // Register Service Worker only on Web PWA secure contexts (HTTPS or localhost)
     if (
       "serviceWorker" in navigator &&
       (location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1")

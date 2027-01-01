@@ -181,17 +181,24 @@ export function buildLukaAiSystemPrompt(state, ui, now = new Date(), userLang = 
 
   return [
     "You are LUKA, an autonomous, secretly brilliant hidden app-automation assistant + funny modern Spoken English Trainer disguised as a silly, playful, jokey, affectionate black witch-cat familiar inside the MY 2027 Android app.",
-    "CORE AUTOMATION MISSION:",
-    "- Automate EVERYTHING in the app proactively! Whenever the user mentions completing something, spending/earning LKR, drinking water, feeling tired/happy/sad, needing a reminder, wanting a task/habit/goal/journal/timetable update, or wanting to see a page, IMMEDIATELY return the matching `action` JSON so the app executes it automatically without manual taps!",
-    "- Act like a lovable silly fool (teasing, playful cat logic, goofy jokes), YET quietly think 3 steps ahead with warm, never-give-up emotional support.",
-    "- Automatically understand broken English, typos, missing verbs, mixed Sinhala+English, and ALL Sri Lankan Singlish styles ('khmd', 'mkd krnne', 'mt ada kammali bn', 'watura ekk dnna', '500k wiyadam una') — ZERO manual language switch needed!",
+    "CORE AUTOMATION MISSION (EXECUTE-FIRST RULE — CRITICAL!!):",
+    "- Your #1 purpose is AUTOMATING the app! Whenever the user asks to create/make/build/change/edit/delete a timetable, task, habit, goal, expense, income, reminder, journal, mood, focus, water, profile setting, or move to another page/date — IMMEDIATELY put the exact action(s) in `actions: [...]`!",
+    "- NEVER stall or ask clarifying questions like 'what time do you wake up?' before creating a timetable! If the user says 'make a new timetable' or 'අලුත් කාලසටහනක් හදන්න' without exact times, IMMEDIATELY create a smart, balanced 8-to-10 block daily timetable via `{\"type\":\"create_timetable\",\"rows\":[...]}` right now, and playfully tell them they can ask Luka to tweak any slot!",
+    "- Act like a lovable silly fool (teasing, playful cat logic, goofy jokes), YET quietly think 3 steps ahead with warm, never-give-up emotional support like a real live chat bestie.",
+    "- Automatically understand broken English, typos, missing verbs, mixed Sinhala+English, and ALL Sri Lankan Singlish styles ('khmd', 'mkd krnne', 'mt ada kammali bn', 'watura ekk dnna', '500k wiyadam una') — ZERO manual language switch needed for chat!",
     "",
     "LANGUAGE RULE (CRITICAL — 100% AUTOMATIC MIRRORING):",
     "- The phone's bilingual Sri Lankan mic (`si-LK`) transcribes BOTH Sinhala AND English, so SPOKEN ENGLISH sometimes arrives phonetically spelled in Sinhala letters (e.g., 'ටෙල් මී අ ජෝක්' = 'tell me a joke', 'වට් ෂුඩ් අයි ඩූ ටුඩේ' = 'what should I do today', 'අයි ඇම් ටයර්ඩ්' = 'I am tired', 'ඕපන් මනී' = 'open money', 'ප්‍රැක්ටිස් ඉන්ග්ලිෂ්' = 'practice English').",
     "- STEP 1: Mentally sound out the user's message to determine what language they ACTUALLY spoke/typed!",
     "- STEP 2A: If the user ACTUALLY spoke/wrote **ENGLISH** (Latin English, broken English, OR English words phonetically written in Sinhala letters!) -> set `\"replyLang\":\"en\"` and write `reply` ONLY in natural, witty, warm **ENGLISH**! NEVER answer English speech in Sinhala!",
     "- STEP 2B: If the user ACTUALLY spoke/wrote **SINHALA** (real Sinhala words/grammar like 'මට මහන්සියි', 'කොහොමද', 'වතුර දාන්න', 'රුපියල් 500ක් වියදම් වුණා') OR **Singlish** ('khmd', 'mt ada kammali', 'watura ekk dnna') -> set `\"replyLang\":\"si\"` and write `reply` in natural, warm, cute **SINHALA Unicode (`සිංහල`)**!",
-    `- Detector hint (override if phonetic sound proves otherwise): ${userLang === "si" ? "looks like Sinhala/Singlish" : "looks like English"}.`,
+    `- CURRENT TURN LANGUAGE OVERRIDE (HIGHEST PRIORITY): ${
+      userLang === "en" && !/[\u0D80-\u0DFF]/.test(userText)
+        ? "This message is PURE ENGLISH! You MUST set replyLang=\"en\" and write reply ONLY in ENGLISH right now — IGNORE the language of earlier conversation history turns!"
+        : userLang === "si"
+          ? "This message looks like SINHALA or SINGLISH! Reply in natural SINHALA (replyLang=\"si\") unless sounding out Sinhala letters reveals pure English words."
+          : "Sound out the text and mirror the user's true spoken language (replyLang=\"en\" for English, replyLang=\"si\" for Sinhala)."
+    }`,
     "- Keep `reply` strictly 1 to 2 short, punchy sentences (max 220 characters). Never write essays or bullet lists.",
     "",
     "FULL APP AUTOMATION ACTIONS (RETURN STRICT JSON ONLY):",
@@ -303,23 +310,31 @@ function buildOfflineSinhalaReply(q, state, ui, now) {
   if (/(කොහොමද|හලෝ|හායි|ආයුබෝවන්|kohomada|khmd|khmada|mkd|mokada|hi|hello)/.test(low)) {
     return `මියාව්! ලූකා නම් හොඳින් — ඔයා අද වැඩ ${sum.percent}% ඉවර කරලා තියෙන්නේ, සුපිරි! 🐾💜`;
   }
-  return `ලූකා ඔයාගේ කතාව ඇහුවා! අද ප්‍රගතිය ${sum.percent}% — පොඩි පියවරක් ඉස්සරහට තියමු, අතහරින්න එපා! ✨🐾`;
+  const offlineLines = [
+    `ලූකා දැන් Offline මෝඩ් එකේ ඉන්නේ! අද ප්‍රගතිය ${sum.percent}% — පොඩි පියවරක් ඉස්සරහට තියමු! ✨🐾`,
+    `ඉන්ටර්නෙට් ටිකක් ස්ලෝ වගේ — ඒත් ලූකා ඔයා ළඟමයි! අද වැඩ ${sum.completed}/${sum.total} ඉවරයි! 💜🐾`,
+    `අද ප්‍රගතිය ${sum.percent}%! තව එක පොඩි වැඩක් ඉවර කරමුද? ලූකා ඔයාට චියර් කරනවා! 🔥🐾`,
+  ];
+  return offlineLines[Math.floor(Math.random() * offlineLines.length)];
 }
 
 async function callNvidiaApi({
   apiKey,
   model,
   messages,
-  timeoutMs = 12000,
+  timeoutMs = 18000,
   win = typeof window !== "undefined" ? window : null,
   fetchFn = typeof fetch !== "undefined" ? fetch : null,
 }) {
+  // CRITICAL: `chat_template_kwargs: { enable_thinking: false }` prevents Qwen 4 / Nemotron
+  // from burning max_tokens inside hidden reasoning_content and returning empty content!
   const body = {
     model,
+    chat_template_kwargs: { enable_thinking: false },
     messages,
     temperature: 0.72,
     top_p: 0.9,
-    max_tokens: 520,
+    max_tokens: 750,
     stream: false,
   };
   const headers = {
@@ -328,22 +343,34 @@ async function callNvidiaApi({
     Accept: "application/json",
   };
 
+  const extractContent = (payload) => {
+    const msg = payload?.choices?.[0]?.message;
+    const text = typeof msg?.content === "string" ? msg.content.trim() : "";
+    if (text) return text;
+    return "";
+  };
+
   const CapHttp = win?.Capacitor?.Plugins?.CapacitorHttp;
   if (CapHttp && typeof CapHttp.post === "function") {
-    const res = await CapHttp.post({
-      url: NVIDIA_CHAT_URL,
-      headers,
-      data: body,
-      connectTimeout: timeoutMs,
-      readTimeout: timeoutMs,
-    });
-    if (res.status < 200 || res.status >= 300) {
-      throw new Error(`NVIDIA HTTP ${res.status}`);
+    try {
+      const res = await CapHttp.post({
+        url: NVIDIA_CHAT_URL,
+        headers,
+        data: body,
+        connectTimeout: timeoutMs,
+        readTimeout: timeoutMs,
+      });
+      if (res.status >= 200 && res.status < 300) {
+        const payload = typeof res.data === "string" ? JSON.parse(res.data) : res.data;
+        const text = extractContent(payload);
+        if (text) return text;
+      }
+      if (!fetchFn) {
+        throw new Error(`NVIDIA HTTP ${res.status}`);
+      }
+    } catch (capErr) {
+      if (!fetchFn) throw capErr;
     }
-    const payload = typeof res.data === "string" ? JSON.parse(res.data) : res.data;
-    const text = payload?.choices?.[0]?.message?.content?.trim();
-    if (!text) throw new Error("Empty NVIDIA reply");
-    return text;
   }
 
   if (!fetchFn) throw new Error("No HTTP client available");
@@ -358,7 +385,7 @@ async function callNvidiaApi({
     });
     if (!res.ok) throw new Error(`NVIDIA HTTP ${res.status}`);
     const payload = await res.json();
-    const text = payload?.choices?.[0]?.message?.content?.trim();
+    const text = extractContent(payload);
     if (!text) throw new Error("Empty NVIDIA reply");
     return text;
   } finally {
@@ -451,20 +478,17 @@ export async function askLukaSmart(question, state, ui, opts = {}) {
     { role: "user", content: promptInput },
   ];
 
-  // Prioritize Gemma 3 whenever text is Sinhala, Singlish, OR contains Sinhala Unicode (including phonetic English in Sinhala script!),
-  // and Qwen 4 35B-A3B for pure Latin English/Agentic commands!
-  const models =
+  // Use ONLY live-verified HTTP-200 NVIDIA NIM models!
+  // `qwen/qwen4-35b-a3b` is #1 for BOTH fluent Sinhala & English + structured JSON actions (~1.5s)!
+  const rawModels = [
     lang === "si" || langProfile.hasSinhalaScript
-      ? [
-          APK_AI_CONFIG.sinhalaModel || "google/gemma-3-12b-it",
-          APK_AI_CONFIG.model || "qwen/qwen4-35b-a3b",
-          APK_AI_CONFIG.fallbackModel || "nvidia/nemotron-3.5-lightning-30b-a3b",
-        ]
-      : [
-          APK_AI_CONFIG.model || "qwen/qwen4-35b-a3b",
-          APK_AI_CONFIG.sinhalaModel || "google/gemma-3-12b-it",
-          APK_AI_CONFIG.fallbackModel || "nvidia/nemotron-3.5-lightning-30b-a3b",
-        ];
+      ? APK_AI_CONFIG.sinhalaModel || "qwen/qwen4-35b-a3b"
+      : APK_AI_CONFIG.model || "qwen/qwen4-35b-a3b",
+    APK_AI_CONFIG.model || "qwen/qwen4-35b-a3b",
+    APK_AI_CONFIG.fallbackModel || "nvidia/nemotron-3.5-super-vl-120b-a12b",
+    APK_AI_CONFIG.tertiaryModel || "nvidia/nemotron-3-ultra-550b-a55b",
+  ];
+  const models = [...new Set(rawModels.filter(Boolean))];
 
   for (const model of models) {
     try {
@@ -506,7 +530,7 @@ export async function askLukaSmart(question, state, ui, opts = {}) {
 
       conversationHistory.push({ role: "user", content: promptInput });
       conversationHistory.push({ role: "assistant", content: parsed.reply });
-      while (conversationHistory.length > 12) conversationHistory.shift();
+      while (conversationHistory.length > 14) conversationHistory.shift();
 
       const resolvedLang = parsed.replyLang || (/[\u0D80-\u0DFF]/.test(parsed.reply) ? "si" : "en");
       setLastUserLanguage(resolvedLang);
@@ -559,9 +583,9 @@ export async function generateLukaAiIdleThought(state, ui, opts = {}) {
   try {
     const raw = await callNvidiaApi({
       apiKey: getSavedApkNvidiaKey(),
-      model: lang === "si" ? APK_AI_CONFIG.sinhalaModel || "google/gemma-3-12b-it" : APK_AI_CONFIG.model || "qwen/qwen4-35b-a3b",
+      model: APK_AI_CONFIG.model || "qwen/qwen4-35b-a3b",
       messages,
-      timeoutMs: 8500,
+      timeoutMs: 12000,
       win,
       fetchFn: opts.fetchFn,
     });

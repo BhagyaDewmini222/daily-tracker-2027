@@ -278,11 +278,18 @@ export function parseLocalVoiceOrTextCommand(rawText) {
   if (/(clear|delete all|remove all|wipe)\s+(?:my\s+)?timetable|කාලසටහන මකන්න/i.test(low)) {
     return { type: "clear_timetable" };
   }
-  const tplMatch = text.match(/(?:apply|load|use|create|make)\s+(?:a\s+)?(student|university|office|al_original|a\/l|study)\s+(?:timetable|schedule|routine)/i);
+  const tplMatch = text.match(/(?:apply|load|use|create|make|build)\s+(?:a\s+)?(?:new\s+)?(student|university|office|al_original|a\/l|study)\s+(?:daily\s+)?(?:timetable|time\s*table|schedule|routine)/i);
   if (tplMatch) {
     const raw = tplMatch[1].toLowerCase();
     const key = raw === "a/l" ? "al_original" : raw === "study" ? "student" : raw;
     return { type: "apply_timetable_template", template: key };
+  }
+  if (
+    /(?:create|make|build|generate)\s+(?:me\s+)?(?:a\s+)?(?:new\s+)?(?:daily\s+)?(?:timetable|time\s*table|schedule|routine)|(?:අලුත්\s+)?(?:පාඩම්\s+)?කාලසටහන(?:ක්)?\s*(?:හදන්න|හදලා දෙන්න|සාදන්න)/i.test(
+      text
+    )
+  ) {
+    return { type: "apply_timetable_template", template: "student" };
   }
   const addTtMatch = text.match(
     /^(?:add to timetable|add timetable(?: row)?|schedule)\s+(?:at\s+)?(\d{1,2}(?::\d{2})?\s*(?:am|pm)?)\s*[-:]?\s*(.+)/i
