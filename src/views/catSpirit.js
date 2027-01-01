@@ -1,0 +1,1742 @@
+/**
+ * Mina — Autonomous, Real-Cat Roaming Black Cat Spirit Familiar + 1-Minute Wild Beast Rampage.
+ * Exact Gesture & Behavior Specification:
+ * - Roams freely all over the screen like a real curious black cat (smooth trotting glide + pauses).
+ * - Catch Mina (touch/tap once) -> stays put right where caught for 10 full seconds (`CAUGHT_STAY_MS = 10000`).
+ *   If untouched for 10s, resumes roaming everywhere across the screen!
+ * - Tap & Hold for 1 second (`HOLD_TO_MOVE_MS = 1000`) -> visual hold ring fills -> drag to MOVE Mina anywhere!
+ * - Drag/rub across Mina WITHOUT holding 1 second -> PETS Mina (purring eyes, blush cheeks, rising hearts)!
+ * - Double-tap on Mina -> opens Mina's Familiar Menu & Ask-Mina self-thinking panel!
+ * - Speaks short 1–2 sentence funny/jokey/emotional/never-give-up thoughts after 4s idle.
+ * - If ignored for 1 full minute (`BEAST_TRIGGER_MS = 60000`), transforms into a Giant Wild Witch-Beast
+ *   that pounces across the page, slashes/cracks and eats UI cards visually (NEVER deleting user data!).
+ *   Petting Mina 5 times (`BEAST_PETS_TO_CALM = 5`) shrinks & calms her and magically restores all cards
+ *   (or refreshing the page restores everything).
+ */
+
+import { decideNextAction, getDaySummary, sortGoals } from "../domain/algorithms.js";
+import {
+  askMinaBrain,
+  generateMinaBeastCalmLine,
+  generateMinaBeastLine,
+  generateMinaBotherLine,
+  generateMinaIdleThought,
+  generateMinaPetResponse,
+} from "../domain/minaBrain.js";
+import { esc } from "../utils/format.js";
+import { decorateSpookyBranches } from "./branchBorders.js";
+import { icon } from "./icons.js";
+
+export const IDLE_TALK_MS = 4000;
+export const HOLD_TO_MOVE_MS = 1000;
+export const CAUGHT_STAY_MS = 10000;
+export const DOUBLE_TAP_MS = 380;
+export const BEAST_TRIGGER_MS = 60000;
+export const BEAST_WARNING_MS = 45000;
+export const BEAST_PETS_TO_CALM = 5;
+
+/**
+ * Pure gesture classifier helper (unit-testable in Node!).
+ */
+export function classifyMinaGesture({ elapsedMs, moveDistPx, isSecondTapWithinWindow }) {
+  if (elapsedMs >= HOLD_TO_MOVE_MS) return "move";
+  if (moveDistPx >= 10) return "pet";
+  if (isSecondTapWithinWindow) return "open-menu";
+  return "catch-tap";
+}
+
+/**
+ * Pure Beast Mode progression calculator (unit-testable in Node!).
+ */
+export function computeBeastStage({ ignoredMs, beastPets = 0, isMobile = false }) {
+  if (ignoredMs < BEAST_TRIGGER_MS) {
+    return { active: false, level: 0, scale: 1, calmed: false };
+  }
+  if (beastPets >= BEAST_PETS_TO_CALM) {
+    return { active: false, level: 0, scale: 1, calmed: true };
+  }
+  const overSec = Math.max(0, (ignoredMs - BEAST_TRIGGER_MS) / 1000);
+  const level = Math.min(4, 1 + Math.floor(overSec / 4));
+  const rawScale = 1.44 + level * 0.2 - beastPets * 0.14;
+  const maxScale = isMobile ? 1.82 : 2.24;
+  const scale = Math.max(1.16, Math.min(maxScale, Number(rawScale.toFixed(2))));
+  return { active: true, level, scale, calmed: false };
+}
+
+const PAGE_LINES = {
+  Home: [
+    "Back at base! Let's tick one tiny ritual and feel iconic. 🐾",
+    "Zero things knocked off your desk today — you're welcome, queen!",
+  ],
+  Calendar: [
+    "Every square ahead is a fresh plot twist waiting for you! 💜",
+    "Time-traveling through 2027? Don't forget Mina's head pats!",
+  ],
+  Progress: [
+    "Look at those bars climbing — messy progress still beats standing still! 🔥",
+    "My favorite cat toy is watching your weekly score go up!",
+  ],
+  Habits: [
+    "Missed a day? Shake it off — icons restart and build a bigger streak! ⚡",
+    "My habit is napping 16 hours. Yours are way cooler!",
+  ],
+  Goals: [
+    "I believe in every single goal here — never give up! 🌙",
+    "Big dreams scare normal people. Good thing we're witch-coded! ✨",
+  ],
+  Journal: [
+    "Spill the tea here — quiet moonlight, zero judgment, Mina's listening. 💜",
+    "Dear diary: my human is unstoppable and Mina looks adorable.",
+  ],
+  Mood: [
+    "Whatever you feel right now is valid — Mina's right beside you! 💜",
+    "Grumpy mood? Hiss softly at the screen. Cat-approved therapy! 😼",
+  ],
+  Money: [
+    "Tracking every rupee like a rich auntie in the making! 💸✨",
+    "Remember: imaginary salmon treats for Mina count as essentials! 🐟",
+  ],
+  Reminders: [
+    "Set a reminder and I'll poke you right on time — minus the claws! 🐾",
+  ],
+  Profile: [
+    "Spell-room settings! Adjust mobile zoom or test my live bells here. ✨",
+  ],
+};
+
+const TASK_CHEERS = [
+  "BOOM!! Another ritual crushed — Mina is literally doing backflips! ⚡",
+  "Look at you go, unstoppable legend! Never give up! 🔥",
+  "One more checked off! If I had thumbs I'd be clapping right now! 🐾",
+  "So proud of you — every single tick makes future-you glow! 💜",
+];
+
+function pickRandom(arr) {
+  return arr[Math.floor(Math.random() * arr.length)];
+}
+
+/**
+ * Playful synthesized Web Audio beast growl/chomp FX (zero external files).
+ */
+function playBeastChompSound(enabled) {
+  if (!enabled || typeof window === "undefined") return;
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = "sawtooth";
+    osc.frequency.setValueAtTime(165, now);
+    osc.frequency.exponentialRampToValueAtTime(64, now + 0.18);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.09, now + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.24);
+    setTimeout(() => ctx.close().catch(() => {}), 350);
+  } catch {
+    // Ignore autoplay restriction before user gesture
+  }
+}
+
+/**
+ * Single-layer GPU Canvas FX Renderer for Beast Claw Slashes, Obsidian Shards & Calming Sparkles.
+ * Keeps mobile locked at 60fps with ZERO DOM particle node spam.
+ */
+class BeastFxCanvas {
+  constructor() {
+    this.canvas = null;
+    this.ctx = null;
+    this.slashes = [];
+    this.particles = [];
+    this.rafId = null;
+    this.active = false;
+  }
+
+  ensureMounted() {
+    if (this.canvas || typeof document === "undefined") return;
+    const c = document.createElement("canvas");
+    c.className = "beast-fx-canvas";
+    c.setAttribute("aria-hidden", "true");
+    document.body.append(c);
+    this.canvas = c;
+    this.ctx = c.getContext("2d");
+    this.resize();
+    window.addEventListener("resize", () => this.resize(), { passive: true });
+  }
+
+  resize() {
+    if (!this.canvas || !this.ctx) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = window.innerWidth || 390;
+    const h = window.innerHeight || 844;
+    this.canvas.width = Math.floor(w * dpr);
+    this.canvas.height = Math.floor(h * dpr);
+    this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  spawnClawSlash(x, y, width = 140) {
+    if (window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches) return;
+    this.ensureMounted();
+    const isMobile = (window.innerWidth || 1024) <= 768;
+    const span = Math.min(180, Math.max(85, width * 0.65));
+
+    // 3 parallel claw marks diagonally slashing across the card
+    for (let i = -1; i <= 1; i++) {
+      this.slashes.push({
+        x: x + i * 16,
+        y: y + i * 12,
+        len: span * (i === 0 ? 1.15 : 0.92),
+        angle: -0.68 + (Math.random() - 0.5) * 0.14,
+        born: performance.now() + (i + 1) * 35,
+        dur: 420,
+      });
+    }
+
+    // Obsidian & crimson-violet shatter shards (throttled count for mobile 60fps)
+    const count = isMobile ? 14 : 22;
+    const palette = ["#090412", "#a855f7", "#f43f5e", "#fbbf24", "#e879f9"];
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const spd = 2.4 + Math.random() * 5.6;
+      this.particles.push({
+        x: x + (Math.random() - 0.5) * 36,
+        y: y + (Math.random() - 0.5) * 28,
+        vx: Math.cos(a) * spd,
+        vy: Math.sin(a) * spd - 2.1,
+        rot: Math.random() * Math.PI,
+        vrot: (Math.random() - 0.5) * 0.28,
+        size: 3 + Math.random() * 5.5,
+        color: palette[i % palette.length],
+        life: 1,
+        decay: 0.022 + Math.random() * 0.018,
+        shape: "shard",
+      });
+    }
+    this.startLoop();
+  }
+
+  spawnCalmSparkles(x, y, count = 18) {
+    if (window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches) return;
+    this.ensureMounted();
+    const palette = ["#e879f9", "#c084fc", "#fbbf24", "#f472b6", "#ffffff"];
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const spd = 1.4 + Math.random() * 3.8;
+      this.particles.push({
+        x,
+        y,
+        vx: Math.cos(a) * spd,
+        vy: Math.sin(a) * spd - 1.8,
+        rot: 0,
+        vrot: 0.08,
+        size: 2.5 + Math.random() * 4,
+        color: palette[i % palette.length],
+        life: 1,
+        decay: 0.018 + Math.random() * 0.014,
+        shape: "star",
+      });
+    }
+    this.startLoop();
+  }
+
+  startLoop() {
+    if (this.active) return;
+    this.active = true;
+    const step = (now) => {
+      if (!this.ctx || !this.canvas) {
+        this.active = false;
+        return;
+      }
+      const w = window.innerWidth || 390;
+      const h = window.innerHeight || 844;
+      this.ctx.clearRect(0, 0, w, h);
+
+      // Draw glowing claw slashes
+      for (let i = this.slashes.length - 1; i >= 0; i--) {
+        const s = this.slashes[i];
+        const elapsed = now - s.born;
+        if (elapsed < 0) continue;
+        if (elapsed > s.dur) {
+          this.slashes.splice(i, 1);
+          continue;
+        }
+        const t = elapsed / s.dur;
+        const swipe = Math.min(1, t * 2.6);
+        const alpha = t < 0.35 ? 1 : Math.max(0, 1 - (t - 0.35) / 0.65);
+
+        this.ctx.save();
+        this.ctx.translate(s.x, s.y);
+        this.ctx.rotate(s.angle);
+        this.ctx.globalAlpha = alpha;
+
+        const half = s.len * 0.5;
+        const curEnd = -half + s.len * swipe;
+
+        // Outer crimson-violet glow
+        this.ctx.strokeStyle = "#f43f5e";
+        this.ctx.lineWidth = 7 * (1 - t * 0.45);
+        this.ctx.lineCap = "round";
+        this.ctx.beginPath();
+        this.ctx.moveTo(-half, 0);
+        this.ctx.quadraticCurveTo(0, -10, curEnd, 0);
+        this.ctx.stroke();
+
+        // Bright white-gold inner razor core
+        this.ctx.strokeStyle = "#fef08a";
+        this.ctx.lineWidth = 2.4 * (1 - t * 0.4);
+        this.ctx.beginPath();
+        this.ctx.moveTo(-half, 0);
+        this.ctx.quadraticCurveTo(0, -10, curEnd, 0);
+        this.ctx.stroke();
+
+        this.ctx.restore();
+      }
+
+      // Draw obsidian shards & calm sparkles
+      for (let i = this.particles.length - 1; i >= 0; i--) {
+        const p = this.particles[i];
+        p.x += p.vx;
+        p.y += p.vy;
+        p.vy += p.shape === "shard" ? 0.22 : -0.02;
+        p.rot += p.vrot;
+        p.life -= p.decay;
+        if (p.life <= 0) {
+          this.particles.splice(i, 1);
+          continue;
+        }
+        this.ctx.save();
+        this.ctx.translate(p.x, p.y);
+        this.ctx.rotate(p.rot);
+        this.ctx.globalAlpha = Math.max(0, p.life);
+        this.ctx.fillStyle = p.color;
+        if (p.shape === "shard") {
+          this.ctx.beginPath();
+          this.ctx.moveTo(-p.size, -p.size * 0.5);
+          this.ctx.lineTo(p.size, 0);
+          this.ctx.lineTo(-p.size * 0.3, p.size * 0.85);
+          this.ctx.closePath();
+          this.ctx.fill();
+          this.ctx.strokeStyle = "#c084fc";
+          this.ctx.lineWidth = 0.8;
+          this.ctx.stroke();
+        } else {
+          this.ctx.beginPath();
+          this.ctx.arc(0, 0, p.size * 0.6, 0, Math.PI * 2);
+          this.ctx.fill();
+        }
+        this.ctx.restore();
+      }
+
+      if (this.slashes.length > 0 || this.particles.length > 0) {
+        this.rafId = requestAnimationFrame(step);
+      } else {
+        this.active = false;
+        this.ctx.clearRect(0, 0, w, h);
+      }
+    };
+    this.rafId = requestAnimationFrame(step);
+  }
+}
+
+function renderMinaSvg() {
+  const ringR = 36;
+  const ringC = (2 * Math.PI * ringR).toFixed(1);
+  return `
+    <svg class="spirit-svg" width="66" height="66" viewBox="0 0 80 80" aria-hidden="true">
+      <defs>
+        <radialGradient id="spiritAura" cx="50%" cy="52%" r="48%">
+          <stop offset="0%" stop-color="#c084fc" stop-opacity="0.62"/>
+          <stop offset="55%" stop-color="#7c3aed" stop-opacity="0.22"/>
+          <stop offset="100%" stop-color="#7c3aed" stop-opacity="0"/>
+        </radialGradient>
+        <radialGradient id="beastAura" cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stop-color="#f43f5e" stop-opacity="0.82"/>
+          <stop offset="50%" stop-color="#9333ea" stop-opacity="0.45"/>
+          <stop offset="100%" stop-color="#9333ea" stop-opacity="0"/>
+        </radialGradient>
+        <linearGradient id="spiritBody" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#140924"/>
+          <stop offset="70%" stop-color="#090512"/>
+          <stop offset="100%" stop-color="#2e1065" stop-opacity="0.92"/>
+        </linearGradient>
+      </defs>
+
+      <!-- 1-Second Hold-to-Move Progress Ring -->
+      <circle class="hold-ring-track" cx="40" cy="40" r="${ringR}" fill="none" stroke="#c084fc" stroke-opacity="0.25" stroke-width="3"/>
+      <circle class="hold-ring-fill" cx="40" cy="40" r="${ringR}" fill="none" stroke="#fbbf24" stroke-width="3.2"
+        stroke-linecap="round" stroke-dasharray="${ringC}" stroke-dashoffset="${ringC}"
+        transform="rotate(-90 40 40)"/>
+
+      <!-- Ethereal Glow Halo -->
+      <circle cx="40" cy="42" r="34" fill="url(#spiritAura)" class="spirit-halo"/>
+
+      <!-- Wild Beast Shadow-Flame Mane (only visible in Beast Mode!) -->
+      <g class="mina-beast-flames">
+        <circle cx="40" cy="42" r="37" fill="url(#beastAura)"/>
+        <path d="M16 44 C10 30 17 18 24 22 C22 10 34 6 40 13 C47 5 59 10 56 22 C65 18 71 30 64 44 C70 54 62 68 50 64 C44 74 36 74 30 64 C18 68 10 54 16 44 Z"
+          fill="#1b0428" fill-opacity="0.88" stroke="#f43f5e" stroke-width="1.6"/>
+      </g>
+
+      <!-- Orbiting Sparks -->
+      <g class="spirit-sparks">
+        <circle cx="14" cy="30" r="2.2" fill="#e879f9"/>
+        <circle cx="67" cy="24" r="1.9" fill="#fbbf24"/>
+        <path d="M65 54l1.4 3.2 3.2 1.4-3.2 1.4-1.4 3.2-1.4-3.2-3.2-1.4 3.2-1.4 1.4-3.2Z" fill="#d8b4fe"/>
+      </g>
+
+      <!-- Animated Swishing Ghostly Tail -->
+      <path class="spirit-tail" d="M51 55c12 1 18-8 15-18-2-6-9-6-7-13" fill="none" stroke="#150929" stroke-width="6.5" stroke-linecap="round"/>
+      <path class="spirit-tail" d="M51 55c12 1 18-8 15-18-2-6-9-6-7-13" fill="none" stroke="#c084fc" stroke-opacity="0.72" stroke-width="1.35" stroke-linecap="round"/>
+
+      <g class="spirit-body-group">
+        <!-- Tiny Witch Hat -->
+        <path d="M25 24c9 2.4 21 2.4 30 0-4-2-8-3-15-3s-11 1-15 3Z" fill="#220e40" stroke="#c084fc" stroke-opacity="0.75" stroke-width="1"/>
+        <path d="M31 23 39 7l10 16" fill="#180a30" stroke="#c084fc" stroke-opacity="0.75" stroke-width="1" stroke-linejoin="round"/>
+        <path d="M32.5 20.5c5 1 10 1 15 0" stroke="#fbbf24" stroke-width="1.5" stroke-linecap="round"/>
+
+        <!-- Head & Twitching Pointed Ears -->
+        <path class="mina-head" d="M25 32l-2-11 9 6a16 16 0 0 1 16 0l9-6-2 11c2 9-3 16-15 16S23 41 25 32Z" fill="url(#spiritBody)" stroke="#c084fc" stroke-opacity="0.78" stroke-width="1.2" stroke-linejoin="round"/>
+        <path d="M26 24l1.2 4.8 4-2Z" fill="#7c3aed" opacity="0.88"/>
+        <path d="M54 24l-1.2 4.8-4-2Z" fill="#7c3aed" opacity="0.88"/>
+
+        <!-- Ethereal Body + Cute Little Paws -->
+        <path d="M27 46c0 12 4 21 13 24 9-3 13-12 13-24-4 3-22 3-26 0Z" fill="url(#spiritBody)" stroke="#a855f7" stroke-opacity="0.6" stroke-width="1.15"/>
+        <ellipse class="mina-paw-l" cx="33" cy="61" rx="4" ry="3" fill="#090512" stroke="#c084fc" stroke-opacity="0.6" stroke-width="1"/>
+        <ellipse class="mina-paw-r" cx="47" cy="61" rx="4" ry="3" fill="#090512" stroke="#c084fc" stroke-opacity="0.6" stroke-width="1"/>
+
+        <!-- Rosy Blush Cheeks (visible when purring / giggling!) -->
+        <g class="mina-blush">
+          <ellipse cx="28" cy="41.5" rx="3.5" ry="1.8" fill="#f472b6" opacity="0.75"/>
+          <ellipse cx="52" cy="41.5" rx="3.5" ry="1.8" fill="#f472b6" opacity="0.75"/>
+        </g>
+
+        <!-- Emotion 1: Normal / Curious Amber Eyes -->
+        <g class="spirit-eyes spirit-eyes-open">
+          <ellipse cx="33.5" cy="36.5" rx="3.8" ry="3" fill="#fbbf24"/>
+          <ellipse cx="46.5" cy="36.5" rx="3.8" ry="3" fill="#fbbf24"/>
+          <g class="spirit-pupils">
+            <rect x="32.9" y="34.2" width="1.3" height="4.6" rx="0.65" fill="#090512"/>
+            <rect x="45.9" y="34.2" width="1.3" height="4.6" rx="0.65" fill="#090512"/>
+            <circle cx="34.4" cy="35.4" r="0.85" fill="#fffbeb"/>
+            <circle cx="47.4" cy="35.4" r="0.85" fill="#fffbeb"/>
+          </g>
+        </g>
+
+        <!-- Emotion 2: Happy Purring Crescent Eyes (^ ^) -->
+        <g class="spirit-eyes-purr">
+          <path d="M29.5 37.5q4-4.2 8 0M42.5 37.5q4-4.2 8 0" fill="none" stroke="#fbbf24" stroke-width="2.4" stroke-linecap="round"/>
+        </g>
+
+        <!-- Emotion 3: Starry Giggle Eyes (✦ ✦) -->
+        <g class="spirit-eyes-giggle">
+          <path d="M33.5 32.5l1.1 2.8 2.8 1.1-2.8 1.1-1.1 2.8-1.1-2.8-2.8-1.1 2.8-1.1 1.1-2.8Z" fill="#fde047"/>
+          <path d="M46.5 32.5l1.1 2.8 2.8 1.1-2.8 1.1-1.1 2.8-1.1-2.8-2.8-1.1 2.8-1.1 1.1-2.8Z" fill="#fde047"/>
+        </g>
+
+        <!-- Emotion 4: Dramatic Pouty / Bothering Brows -->
+        <g class="spirit-brows-grumpy">
+          <path d="M29 31.5l8 2.4M51 31.5l-8 2.4" stroke="#f472b6" stroke-width="1.9" stroke-linecap="round"/>
+        </g>
+
+        <!-- Emotion 5: Soft Comfort / Puppy-Cat Eyes -->
+        <g class="spirit-eyes-comfort">
+          <circle cx="33.5" cy="36.5" r="3.8" fill="#c084fc"/>
+          <circle cx="46.5" cy="36.5" r="3.8" fill="#c084fc"/>
+          <circle cx="34.8" cy="35" r="1.4" fill="#ffffff"/>
+          <circle cx="47.8" cy="35" r="1.4" fill="#ffffff"/>
+          <circle cx="32.2" cy="38" r="0.7" fill="#ffffff"/>
+          <circle cx="45.2" cy="38" r="0.7" fill="#ffffff"/>
+        </g>
+
+        <!-- Emotion 6: Wild Witch-Beast Glowing Crimson-Gold Eyes + Sharp Fangs -->
+        <g class="spirit-eyes-beast">
+          <path d="M28 33.5 L38 36.8 L30.5 39.2 Z" fill="#f43f5e"/>
+          <path d="M52 33.5 L42 36.8 L49.5 39.2 Z" fill="#f43f5e"/>
+          <circle cx="33.2" cy="36.6" r="1.35" fill="#fef08a"/>
+          <circle cx="46.8" cy="36.6" r="1.35" fill="#fef08a"/>
+        </g>
+        <g class="mina-beast-fangs">
+          <path d="M32 42.8 Q40 48.8 48 42.8 Q40 45.2 32 42.8 Z" fill="#450a1e"/>
+          <path d="M34 43.2 L35.6 47.4 L37.3 43.6 Z" fill="#ffffff"/>
+          <path d="M46 43.2 L44.4 47.4 L42.7 43.6 Z" fill="#ffffff"/>
+        </g>
+
+        <!-- Orchid Nose & Crescent Collar Charm -->
+        <path d="M38.6 41.2h2.8L40 42.8Z" fill="#e879f9"/>
+        <path d="M32 47.5c5 2 11 2 16 0" stroke="#9333ea" stroke-width="1.8" stroke-linecap="round"/>
+        <path d="M40 49.5a2.8 2.8 0 1 0 2.5 4.2 2.2 2.2 0 1 1-2.5-4.2Z" fill="#fbbf24"/>
+      </g>
+    </svg>
+  `;
+}
+
+export class BlackCatSpirit {
+  constructor(hostEl, store) {
+    this.host = hostEl;
+    this.store = store;
+    this.open = false;
+    this.oracleResult = null;
+    this.chatReply = null;
+
+    // Real-cat roaming & 10-second catch state
+    this.currentX = 40;
+    this.currentY = 200;
+    this.targetX = 40;
+    this.targetY = 200;
+    this.facingFlip = 1;
+    this.caughtUntil = 0; // timestamp ms until Mina resumes roaming (10s after last touch!)
+    this.nextRoamPickAt = 0;
+    this.isMovingToWaypoint = false;
+    this.pointerX = 0;
+    this.pointerY = 0;
+    this.rafId = null;
+
+    // Gesture state: 1s hold -> drag move | quick drag/rub -> pet | double-tap -> menu
+    this.pointerDown = false;
+    this.pointerStartX = 0;
+    this.pointerStartY = 0;
+    this.pointerDownAt = 0;
+    this.holdTimer = null;
+    this.moveUnlocked = false;
+    this.rubbedDuringGesture = false;
+    this.lastPetBurstAt = 0;
+    this.lastTapMs = 0;
+    this.singleTapHintTimer = null;
+
+    // Autonomous 4s idle + emotions + bother/petting state
+    this.idleTimer = null;
+    this.speechTimer = null;
+    this.emotionTimer = null;
+    this.celebrateTimer = null;
+    this.speechVisible = false;
+    this.speechInteracted = false;
+    this.ignoredCount = 0;
+    this.emotion = "friendly"; // friendly | purring | giggle | comfort | bothering | grabbed | beast
+    this.memory = { recentIds: [], turnCount: 0 };
+    this.activeSpeechDecision = null;
+    this.lastActivityX = 0;
+    this.lastActivityY = 0;
+
+    // 1-Minute Ignore Wild Witch-Beast Rampage state
+    this.lastMinaTouchAt = Date.now();
+    this.beastWatchInterval = null;
+    this.beastWarningShown = false;
+    this.beastMode = false;
+    this.beastStartedAt = 0;
+    this.beastPets = 0;
+    this.beastEatStep = 0;
+    this.beastRampageTimer = null;
+    this.beastPauseUntil = 0;
+    this.eatenElements = new Set();
+    this.fxCanvas = new BeastFxCanvas();
+    this.vignetteEl = null;
+    this.beastBannerEl = null;
+
+    // Store milestone snapshots
+    this.prevPage = null;
+    this.prevTasksDone = -1;
+    this.prevWater = -1;
+    this.prevMood = "";
+    this.prevTxCount = -1;
+    this.prevRoutineCount = -1;
+  }
+
+  isMuted() {
+    return Boolean(this.store.state.profile?.mina?.muted);
+  }
+
+  isCaughtNow(now = Date.now()) {
+    return this.open || this.pointerDown || now < this.caughtUntil;
+  }
+
+  markMinaTouched() {
+    this.lastMinaTouchAt = Date.now();
+    this.beastWarningShown = false;
+  }
+
+  mount() {
+    if (!this.host || typeof window === "undefined") return;
+
+    const w = window.innerWidth || 1024;
+    const h = window.innerHeight || 768;
+    this.currentX = Math.max(20, w - 92);
+    this.currentY = Math.max(80, h - (w <= 960 ? 155 : 120));
+    this.targetX = this.currentX;
+    this.targetY = this.currentY;
+    this.nextRoamPickAt = Date.now() + 2600;
+    this.lastMinaTouchAt = Date.now();
+
+    this.host.innerHTML = `
+      <div class="cat-spirit-dock" id="catSpiritDock">
+        <div class="spirit-hearts" id="spiritHearts" aria-hidden="true"></div>
+        <div class="spirit-speech hidden" id="spiritSpeech" role="status" aria-live="polite"></div>
+        <button type="button" class="cat-spirit-btn" id="catSpiritBtn"
+          aria-label="Mina the Black Cat — rub to pet, double-tap for menu, hold 1 second to move"
+          aria-expanded="false">
+          ${renderMinaSvg()}
+          <span class="spirit-pulse-dot" aria-hidden="true"></span>
+        </button>
+      </div>
+      <div class="spirit-popover hidden" id="spiritPopover" role="dialog" aria-label="Mina Familiar Menu"></div>
+    `;
+
+    this.dockEl = this.host.querySelector("#catSpiritDock");
+    this.heartsEl = this.host.querySelector("#spiritHearts");
+    this.speechEl = this.host.querySelector("#spiritSpeech");
+    this.btnEl = this.host.querySelector("#catSpiritBtn");
+    this.popoverEl = this.host.querySelector("#spiritPopover");
+
+    this.captureSnapshot();
+    this.bindInteractions();
+    this.updatePositionTransform();
+    this.startRealCatLoop();
+    this.startBeastWatchdog();
+    this.armIdleTimer();
+
+    this.store.subscribe(() => {
+      this.reactToStoreChange();
+      if (this.open) this.renderPopover();
+    });
+  }
+
+  /* ------------------------- Emotion State Engine ------------------------- */
+
+  setEmotion(nextEmotion, revertAfterMs = 0) {
+    clearTimeout(this.emotionTimer);
+    this.emotion = nextEmotion;
+    if (this.dockEl) {
+      this.dockEl.classList.remove(
+        "mina-purring",
+        "mina-giggle",
+        "mina-comfort",
+        "mina-bothering",
+        "mina-grabbed",
+        "mina-beast"
+      );
+      if (
+        nextEmotion === "purring" ||
+        nextEmotion === "giggle" ||
+        nextEmotion === "comfort" ||
+        nextEmotion === "bothering" ||
+        nextEmotion === "grabbed" ||
+        nextEmotion === "beast"
+      ) {
+        this.dockEl.classList.add(`mina-${nextEmotion}`);
+      }
+    }
+    if (revertAfterMs > 0) {
+      this.emotionTimer = setTimeout(() => {
+        if (this.emotion === nextEmotion && !this.beastMode) {
+          this.setEmotion("friendly", 0);
+        }
+      }, revertAfterMs);
+    }
+  }
+
+  /* -------------------- 1-Minute Ignore Wild Beast Engine ----------------- */
+
+  startBeastWatchdog() {
+    clearInterval(this.beastWatchInterval);
+    this.beastWatchInterval = setInterval(() => {
+      if (
+        typeof document === "undefined" ||
+        document.visibilityState === "hidden" ||
+        this.isMuted() ||
+        this.open
+      ) {
+        // Don't unfairly count time while tab is hidden or Mina is muted/open
+        this.lastMinaTouchAt = Date.now();
+        return;
+      }
+
+      const now = Date.now();
+      const ignoredMs = now - this.lastMinaTouchAt;
+
+      if (this.beastMode) {
+        // Keep growing larger and larger as rampage continues!
+        this.updateBeastScale();
+        return;
+      }
+
+      if (ignoredMs >= BEAST_WARNING_MS && !this.beastWarningShown) {
+        this.beastWarningShown = true;
+        this.setEmotion("bothering", 0);
+        this.speak("15 seconds left!! Ignore Mina for 1 full minute and I'm turning into a GIANT WILD BEAST!! 😼🔥", {
+          showPetCta: true,
+          duration: 9000,
+          trackIgnore: false,
+        });
+      }
+
+      if (ignoredMs >= BEAST_TRIGGER_MS) {
+        this.enterBeastMode();
+      }
+    }, 1000);
+  }
+
+  updateBeastScale() {
+    if (!this.dockEl || !this.beastMode) return;
+    const isMobile = (window.innerWidth || 1024) <= 768;
+    const ignoredMs = BEAST_TRIGGER_MS + (Date.now() - this.beastStartedAt);
+    const stage = computeBeastStage({ ignoredMs, beastPets: this.beastPets, isMobile });
+    this.dockEl.style.setProperty("--beast-scale", String(stage.scale));
+  }
+
+  enterBeastMode() {
+    if (this.beastMode) return;
+    this.beastMode = true;
+    this.beastStartedAt = Date.now();
+    this.beastPets = 0;
+    this.beastEatStep = 0;
+    this.beastPauseUntil = 0;
+    this.setOpen(false);
+    this.setEmotion("beast", 0);
+    this.updateBeastScale();
+    this.mountBeastUi();
+
+    this.speak(generateMinaBeastLine(0), {
+      showPetCta: true,
+      duration: 7500,
+      trackIgnore: false,
+    });
+
+    // Immediate first pounce after 900ms, then every 2.4s!
+    clearInterval(this.beastRampageTimer);
+    setTimeout(() => {
+      if (this.beastMode) this.executeBeastPounce();
+    }, 900);
+    this.beastRampageTimer = setInterval(() => {
+      if (!this.beastMode) return;
+      if (Date.now() < this.beastPauseUntil) return;
+      this.executeBeastPounce();
+    }, 2400);
+  }
+
+  mountBeastUi() {
+    if (typeof document === "undefined") return;
+    if (!this.vignetteEl) {
+      const v = document.createElement("div");
+      v.className = "beast-vignette";
+      v.setAttribute("aria-hidden", "true");
+      document.body.append(v);
+      this.vignetteEl = v;
+    }
+    if (!this.beastBannerEl) {
+      const b = document.createElement("div");
+      b.className = "beast-banner";
+      b.id = "minaBeastBanner";
+      b.setAttribute("role", "alert");
+      document.body.append(b);
+      this.beastBannerEl = b;
+    }
+    this.renderBeastBanner();
+  }
+
+  renderBeastBanner() {
+    if (!this.beastBannerEl) return;
+    const pct = Math.round((this.beastPets / BEAST_PETS_TO_CALM) * 100);
+    this.beastBannerEl.innerHTML = `
+      <div class="beast-banner-row">
+        <div class="beast-banner-text">
+          <strong>🔥 MINA WENT WILD!</strong>
+          <span>Rub Mina or tap Pet (${this.beastPets}/${BEAST_PETS_TO_CALM}) to calm her &amp; restore cards!</span>
+        </div>
+        <div class="beast-banner-actions">
+          <button type="button" class="btn small primary" data-beast-pet>🐾 Pet (${this.beastPets}/${BEAST_PETS_TO_CALM})</button>
+          <button type="button" class="btn small ghost" data-beast-refresh title="Refresh page to restore">↻ Refresh</button>
+        </div>
+      </div>
+      <div class="beast-calm-bar"><div class="beast-calm-fill" style="width:${pct}%"></div></div>
+    `;
+    this.beastBannerEl.querySelector("[data-beast-pet]")?.addEventListener("click", () => {
+      this.petMina();
+    });
+    this.beastBannerEl.querySelector("[data-beast-refresh]")?.addEventListener("click", () => {
+      window.location.reload();
+    });
+  }
+
+  pickBeastVictim() {
+    const page = document.getElementById("page");
+    if (!page) return null;
+    const candidates = Array.from(
+      page.querySelectorAll(".card, .carryover-bar, .calendar-grid-frame, .habit-tile, .inner-tile")
+    ).filter((el) => {
+      if (this.eatenElements.has(el) || el.classList.contains("mina-eaten")) return false;
+      const rect = el.getBoundingClientRect();
+      return rect.width > 60 && rect.height > 40 && rect.bottom > 40 && rect.top < window.innerHeight - 20;
+    });
+    if (!candidates.length) return null;
+    // Prefer leaf-ish cards first so destruction looks dramatic and progressive!
+    return candidates[Math.floor(Math.random() * candidates.length)];
+  }
+
+  executeBeastPounce() {
+    if (!this.beastMode) return;
+    this.updateBeastScale();
+    const victim = this.pickBeastVictim();
+
+    if (!victim) {
+      // Everything visible is eaten — prowl triumphantly in the center!
+      const w = window.innerWidth || 390;
+      const h = window.innerHeight || 844;
+      this.targetX = w * 0.5 - 33 + (Math.random() - 0.5) * 90;
+      this.targetY = h * 0.45 - 33 + (Math.random() - 0.5) * 70;
+      this.facingFlip = this.targetX < this.currentX ? -1 : 1;
+      this.isMovingToWaypoint = true;
+      this.speak("I ATE EVERYTHING!! Rub my head to calm me down and I'll spit it all back! 😈🐾", {
+        showPetCta: true,
+        duration: 6000,
+        trackIgnore: false,
+      });
+      return;
+    }
+
+    const rect = victim.getBoundingClientRect();
+    const cx = rect.left + rect.width * 0.5;
+    const cy = rect.top + rect.height * 0.5;
+
+    // Pounce straight onto the victim card!
+    this.facingFlip = cx - 33 < this.currentX ? -1 : 1;
+    this.targetX = Math.max(12, Math.min(window.innerWidth - 78, cx - 33));
+    this.targetY = Math.max(66, Math.min(window.innerHeight - 96, cy - 33));
+    this.isMovingToWaypoint = true;
+
+    this.dockEl?.classList.remove("mina-chomp");
+    void this.dockEl?.offsetWidth;
+    this.dockEl?.classList.add("mina-chomp");
+
+    // 320ms after lunge starts -> SLASH, CRACK, SHAKE, then EAT!
+    setTimeout(() => {
+      if (!this.beastMode) return;
+      const r2 = victim.getBoundingClientRect();
+      const hitX = r2.left + r2.width * 0.5;
+      const hitY = r2.top + r2.height * 0.5;
+
+      this.fxCanvas.spawnClawSlash(hitX, hitY, r2.width);
+      playBeastChompSound(this.store.state.profile?.notifications?.sound !== false);
+
+      // Brief 220ms GPU micro-shake
+      if (!window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches) {
+        document.body.classList.remove("beast-shake");
+        void document.body.offsetWidth;
+        document.body.classList.add("beast-shake");
+        setTimeout(() => document.body.classList.remove("beast-shake"), 240);
+      }
+
+      // Stage 1: Crack the UI component visually
+      victim.classList.add("mina-cracked");
+      this.eatenElements.add(victim);
+
+      // Stage 2: Chomp & eat it into Mina's jaws!
+      setTimeout(() => {
+        if (!this.beastMode) return;
+        victim.classList.add("mina-eaten");
+        this.beastEatStep += 1;
+        this.speak(generateMinaBeastLine(this.beastEatStep), {
+          showPetCta: true,
+          duration: 5000,
+          trackIgnore: false,
+        });
+      }, 420);
+    }, 320);
+  }
+
+  calmBeast() {
+    clearInterval(this.beastRampageTimer);
+    this.beastRampageTimer = null;
+    this.beastMode = false;
+    this.beastPets = 0;
+    this.markMinaTouched();
+    this.catchMina();
+    this.dockEl?.style.setProperty("--beast-scale", "1");
+    this.dockEl?.classList.remove("mina-chomp");
+    this.setEmotion("purring", 5500);
+
+    // Remove Beast vignette & rescue banner
+    this.vignetteEl?.remove();
+    this.vignetteEl = null;
+    this.beastBannerEl?.remove();
+    this.beastBannerEl = null;
+
+    // Celebration sparkles around Mina
+    this.fxCanvas.spawnCalmSparkles(this.currentX + 33, this.currentY + 33, 26);
+    this.spawnHearts();
+
+    // Magically restore EVERY cracked/eaten UI component with a staggered spring cascade!
+    const allDamaged = new Set([
+      ...this.eatenElements,
+      ...document.querySelectorAll(".mina-cracked, .mina-eaten"),
+    ]);
+    let idx = 0;
+    for (const el of allDamaged) {
+      const delay = idx * 65;
+      idx += 1;
+      setTimeout(() => {
+        el.classList.remove("mina-eaten", "mina-cracked");
+        el.classList.add("mina-restoring");
+        const r = el.getBoundingClientRect();
+        if (r.width > 0 && r.height > 0) {
+          this.fxCanvas.spawnCalmSparkles(r.left + r.width * 0.5, r.top + r.height * 0.5, 8);
+        }
+        setTimeout(() => el.classList.remove("mina-restoring"), 520);
+      }, delay);
+    }
+    this.eatenElements.clear();
+
+    // Reward affection + happy purr!
+    this.store.petMina();
+    this.celebrate();
+    this.speak(generateMinaBeastCalmLine(BEAST_PETS_TO_CALM, BEAST_PETS_TO_CALM), {
+      duration: 6500,
+      trackIgnore: false,
+    });
+    this.armIdleTimer(9000);
+  }
+
+  /* -------------------- Catch & 10-Second Calm Stay ----------------------- */
+
+  catchMina() {
+    this.markMinaTouched();
+    this.caughtUntil = Date.now() + CAUGHT_STAY_MS;
+    this.isMovingToWaypoint = false;
+    this.targetX = this.currentX;
+    this.targetY = this.currentY;
+    this.dockEl?.classList.remove("mina-roaming");
+    this.dockEl?.classList.add("mina-caught");
+  }
+
+  pickNextRoamWaypoint() {
+    const w = window.innerWidth || 1024;
+    const h = window.innerHeight || 768;
+    const isMobile = w <= 960;
+    const minX = isMobile ? 14 : 268;
+    const maxX = Math.max(minX + 40, w - 82);
+    const minY = isMobile ? 64 : 26;
+    const maxY = Math.max(minY + 60, h - (isMobile ? 136 : 92));
+
+    let nx = minX + Math.random() * (maxX - minX);
+    let ny = minY + Math.random() * (maxY - minY);
+    for (let tries = 0; tries < 4; tries++) {
+      if (Math.hypot(nx - this.currentX, ny - this.currentY) > Math.min(w, h) * 0.28) break;
+      nx = minX + Math.random() * (maxX - minX);
+      ny = minY + Math.random() * (maxY - minY);
+    }
+
+    this.facingFlip = nx < this.currentX ? -1 : 1;
+    this.targetX = nx;
+    this.targetY = ny;
+    this.isMovingToWaypoint = true;
+    this.dockEl?.classList.add("mina-roaming");
+    this.dockEl?.classList.remove("mina-caught");
+  }
+
+  startRealCatLoop() {
+    const tick = () => {
+      const now = Date.now();
+      const reduced =
+        window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches ||
+        this.store.state.profile.ambientMotion === false;
+
+      if (!this.moveUnlocked) {
+        if (this.beastMode) {
+          // Wild Beast dashes swiftly toward victim cards!
+          if (this.isMovingToWaypoint) {
+            const dx = this.targetX - this.currentX;
+            const dy = this.targetY - this.currentY;
+            const dist = Math.hypot(dx, dy);
+            if (dist < 6) {
+              this.currentX = this.targetX;
+              this.currentY = this.targetY;
+              this.isMovingToWaypoint = false;
+            } else {
+              const step = Math.min(dist, 6.2);
+              this.currentX += (dx / dist) * step;
+              this.currentY += (dy / dist) * step;
+            }
+          }
+        } else if (this.isCaughtNow(now)) {
+          this.dockEl?.classList.remove("mina-roaming");
+          this.dockEl?.classList.add("mina-caught");
+        } else if (!reduced) {
+          this.dockEl?.classList.remove("mina-caught");
+          if (this.isMovingToWaypoint) {
+            const dx = this.targetX - this.currentX;
+            const dy = this.targetY - this.currentY;
+            const dist = Math.hypot(dx, dy);
+            if (dist < 4) {
+              this.currentX = this.targetX;
+              this.currentY = this.targetY;
+              this.isMovingToWaypoint = false;
+              this.dockEl?.classList.remove("mina-roaming");
+              this.nextRoamPickAt = now + 2000 + Math.random() * 2200;
+            } else {
+              const step = Math.min(dist, this.emotion === "bothering" ? 3.2 : 2.1);
+              this.currentX += (dx / dist) * step;
+              this.currentY += (dy / dist) * step;
+            }
+          } else if (now >= this.nextRoamPickAt) {
+            this.pickNextRoamWaypoint();
+          }
+        }
+        this.updatePositionTransform();
+      }
+
+      // Eye pupils subtly follow pointer when open-eyed
+      if (!reduced && this.dockEl && this.emotion === "friendly") {
+        const pupils = this.dockEl.querySelector(".spirit-pupils");
+        if (pupils && this.pointerX) {
+          const cx = this.currentX + 33;
+          const cy = this.currentY + 33;
+          const angle = Math.atan2(this.pointerY - cy, this.pointerX - cx);
+          const ox = Math.cos(angle) * 1.5 * this.facingFlip;
+          const oy = Math.sin(angle) * 1.1;
+          pupils.setAttribute("transform", `translate(${ox.toFixed(2)} ${oy.toFixed(2)})`);
+        }
+      }
+
+      this.rafId = requestAnimationFrame(tick);
+    };
+    this.rafId = requestAnimationFrame(tick);
+  }
+
+  updatePositionTransform() {
+    if (!this.dockEl) return;
+    this.dockEl.style.transform = `translate3d(${this.currentX.toFixed(1)}px, ${this.currentY.toFixed(1)}px, 0)`;
+    const svg = this.dockEl.querySelector(".spirit-svg");
+    if (svg) {
+      svg.style.setProperty("--mina-flip", String(this.facingFlip));
+    }
+  }
+
+  /* ----------------------- 4-Second Inactivity Engine ---------------------- */
+
+  noteUserActivity() {
+    clearTimeout(this.idleTimer);
+    this.armIdleTimer();
+  }
+
+  armIdleTimer(delay = IDLE_TALK_MS) {
+    clearTimeout(this.idleTimer);
+    this.idleTimer = setTimeout(() => this.onUserIdleFor4Sec(), delay);
+  }
+
+  onUserIdleFor4Sec() {
+    if (
+      this.beastMode ||
+      this.isMuted() ||
+      this.open ||
+      this.speechVisible ||
+      this.pointerDown ||
+      (typeof document !== "undefined" && document.visibilityState === "hidden")
+    ) {
+      this.armIdleTimer(4500);
+      return;
+    }
+
+    if (this.ignoredCount >= 2) {
+      this.enterBotherMode();
+      return;
+    }
+
+    const thought = generateMinaIdleThought(this.store.state, this.store.ui, this.memory, new Date());
+    if (thought.id) {
+      this.memory.recentIds.push(thought.id);
+      if (this.memory.recentIds.length > 8) this.memory.recentIds.shift();
+    }
+    this.memory.turnCount += 1;
+
+    if (thought.emotion) this.setEmotion(thought.emotion, 5500);
+    this.speak(thought.text, {
+      decision: thought.decision || null,
+      duration: 6000,
+      trackIgnore: true,
+    });
+  }
+
+  enterBotherMode() {
+    if (this.beastMode) return;
+    this.setEmotion("bothering", 0);
+    this.speak(generateMinaBotherLine(this.ignoredCount), {
+      showPetCta: true,
+      duration: 8500,
+      trackIgnore: true,
+    });
+  }
+
+  petMina({ quietBurst = false } = {}) {
+    // Handle petting during Wild Beast Rampage!
+    if (this.beastMode) {
+      this.beastPets += 1;
+      this.beastPauseUntil = Date.now() + 2100;
+      this.spawnHearts();
+      this.fxCanvas.spawnCalmSparkles(this.currentX + 33, this.currentY + 33, 12);
+      this.updateBeastScale();
+      this.renderBeastBanner();
+      if (this.beastPets >= BEAST_PETS_TO_CALM) {
+        this.calmBeast();
+      } else if (!quietBurst) {
+        this.speak(generateMinaBeastCalmLine(this.beastPets, BEAST_PETS_TO_CALM), {
+          showPetCta: true,
+          duration: 4500,
+          trackIgnore: false,
+        });
+      }
+      return;
+    }
+
+    this.catchMina();
+    const wasBothering = this.emotion === "bothering";
+    this.ignoredCount = 0;
+    this.speechInteracted = true;
+    this.setEmotion("purring", 4500);
+    this.spawnHearts();
+
+    if (quietBurst) return;
+
+    const affection = this.store.petMina();
+    this.celebrate();
+    const reply = generateMinaPetResponse(affection);
+    this.speak(wasBothering ? reply : `${reply} (♥ ${affection})`, {
+      duration: 5500,
+      trackIgnore: false,
+    });
+    if (this.open) this.renderPopover();
+    this.armIdleTimer(9000);
+  }
+
+  spawnHearts() {
+    if (!this.heartsEl) return;
+    const symbols = ["💜", "✨", "🐾", "💖"];
+    for (let i = 0; i < 5; i++) {
+      const s = document.createElement("span");
+      s.className = "spirit-heart-pop";
+      s.textContent = symbols[i % symbols.length];
+      s.style.left = `${10 + Math.random() * 44}px`;
+      s.style.animationDelay = `${i * 70}ms`;
+      this.heartsEl.append(s);
+      setTimeout(() => s.remove(), 1150);
+    }
+  }
+
+  /* ------------------ Exact Gestures: 1s Hold-Move | Rub-Pet | 2x Tap ----- */
+
+  bindInteractions() {
+    ["pointerdown", "keydown", "input", "scroll"].forEach((evt) => {
+      window.addEventListener(evt, () => this.noteUserActivity(), { passive: true });
+    });
+
+    window.addEventListener(
+      "pointermove",
+      (e) => {
+        this.pointerX = e.clientX;
+        this.pointerY = e.clientY;
+        if (Math.hypot(e.clientX - this.lastActivityX, e.clientY - this.lastActivityY) > 16) {
+          this.lastActivityX = e.clientX;
+          this.lastActivityY = e.clientY;
+          this.noteUserActivity();
+        }
+      },
+      { passive: true }
+    );
+
+    const cancelHoldVisual = () => {
+      clearTimeout(this.holdTimer);
+      this.holdTimer = null;
+      this.dockEl?.classList.remove("mina-holding");
+    };
+
+    // POINTER DOWN ON MINA -> Catch immediately (10s stay) + start 1-second hold timer
+    this.btnEl?.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      if (!this.beastMode) this.catchMina();
+      this.pointerDown = true;
+      this.pointerStartX = e.clientX;
+      this.pointerStartY = e.clientY;
+      this.pointerDownAt = Date.now();
+      this.moveUnlocked = false;
+      this.rubbedDuringGesture = false;
+      this.btnEl.setPointerCapture?.(e.pointerId);
+
+      // Don't unlock hold-move while Wild Beast is rampaging — rubbing/tapping pets her!
+      if (!this.beastMode) {
+        this.dockEl?.classList.remove("mina-holding");
+        void this.dockEl?.offsetWidth;
+        this.dockEl?.classList.add("mina-holding");
+
+        clearTimeout(this.holdTimer);
+        this.holdTimer = setTimeout(() => {
+          if (!this.pointerDown || this.rubbedDuringGesture || this.beastMode) return;
+          this.moveUnlocked = true;
+          this.dockEl?.classList.remove("mina-holding");
+          this.setEmotion("grabbed", 0);
+          this.speak("Picked up! Drag me anywhere on screen! 🐾", { duration: 2800, trackIgnore: false });
+        }, HOLD_TO_MOVE_MS);
+      }
+    });
+
+    // POINTER MOVE ON MINA:
+    // - If 1s hold unlocked -> MOVE Mina smoothly everywhere!
+    // - If dragging WITHOUT holding 1s -> PET Mina (also calms Wild Beast!)
+    this.btnEl?.addEventListener("pointermove", (e) => {
+      if (!this.pointerDown) return;
+      if (!this.beastMode) this.catchMina();
+
+      if (this.moveUnlocked) {
+        const w = window.innerWidth;
+        const h = window.innerHeight;
+        const nx = Math.min(w - 72, Math.max(8, e.clientX - 33));
+        const ny = Math.min(h - 82, Math.max(12, e.clientY - 33));
+        this.facingFlip = nx < this.currentX ? -1 : 1;
+        this.currentX = nx;
+        this.currentY = ny;
+        this.targetX = nx;
+        this.targetY = ny;
+        this.updatePositionTransform();
+        return;
+      }
+
+      // Dragged before 1 second elapsed -> PETTING MINA!
+      const dist = Math.hypot(e.clientX - this.pointerStartX, e.clientY - this.pointerStartY);
+      if (dist >= 10) {
+        cancelHoldVisual();
+        const now = Date.now();
+        if (!this.rubbedDuringGesture) {
+          this.rubbedDuringGesture = true;
+          this.lastPetBurstAt = now;
+          this.petMina({ quietBurst: false });
+        } else if (now - this.lastPetBurstAt > 360) {
+          this.lastPetBurstAt = now;
+          this.petMina({ quietBurst: !this.beastMode });
+        }
+      }
+    });
+
+    const finishPointer = (e) => {
+      if (!this.pointerDown) return;
+      this.pointerDown = false;
+      cancelHoldVisual();
+
+      if (this.beastMode) {
+        if (!this.rubbedDuringGesture) {
+          // Even tapping Wild Beast counts as a calming pet!
+          this.petMina();
+        }
+        return;
+      }
+
+      this.catchMina();
+
+      const elapsed = Date.now() - this.pointerDownAt;
+      const dist = Math.hypot(
+        (e.clientX || this.pointerStartX) - this.pointerStartX,
+        (e.clientY || this.pointerStartY) - this.pointerStartY
+      );
+
+      if (this.moveUnlocked) {
+        this.moveUnlocked = false;
+        this.setEmotion("friendly", 0);
+        this.speak("Comfy spot! I'll chill right here for 10 seconds! 🐾", { duration: 3500, trackIgnore: false });
+        return;
+      }
+
+      if (this.rubbedDuringGesture) return;
+
+      const now = Date.now();
+      const isDouble = now - this.lastTapMs <= DOUBLE_TAP_MS;
+      const gesture = classifyMinaGesture({
+        elapsedMs: elapsed,
+        moveDistPx: dist,
+        isSecondTapWithinWindow: isDouble,
+      });
+
+      if (gesture === "open-menu") {
+        clearTimeout(this.singleTapHintTimer);
+        this.lastTapMs = 0;
+        this.toggleOpen();
+      } else if (gesture === "catch-tap") {
+        this.lastTapMs = now;
+        clearTimeout(this.singleTapHintTimer);
+        this.singleTapHintTimer = setTimeout(() => {
+          if (this.open || this.pointerDown || this.beastMode) return;
+          if (this.emotion === "bothering") {
+            this.petMina();
+          } else {
+            this.setEmotion("giggle", 3000);
+            this.celebrate();
+            this.speak("Hehe you caught me! Rub to pet, double-tap for menu, or hold 1s to move! 🐾", {
+              duration: 5000,
+              trackIgnore: false,
+            });
+          }
+        }, DOUBLE_TAP_MS + 10);
+      }
+    };
+
+    this.btnEl?.addEventListener("pointerup", finishPointer);
+    this.btnEl?.addEventListener("pointercancel", () => {
+      this.pointerDown = false;
+      this.moveUnlocked = false;
+      cancelHoldVisual();
+    });
+
+    // Keyboard accessibility (Enter -> Menu or Calm Beast, p -> Pet)
+    this.btnEl?.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        if (this.beastMode) {
+          this.petMina();
+        } else {
+          this.catchMina();
+          this.toggleOpen();
+        }
+      } else if (e.key.toLowerCase() === "p") {
+        e.preventDefault();
+        this.petMina();
+      }
+    });
+
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && this.open) this.setOpen(false);
+    });
+    document.addEventListener("click", (e) => {
+      if (!this.open) return;
+      if (this.host.contains(e.target)) return;
+      this.setOpen(false);
+    });
+
+    window.addEventListener(
+      "resize",
+      () => {
+        const w = window.innerWidth;
+        const h = window.innerHeight;
+        this.currentX = Math.min(w - 74, Math.max(8, this.currentX));
+        this.currentY = Math.min(h - 90, Math.max(12, this.currentY));
+        this.targetX = Math.min(w - 74, Math.max(8, this.targetX));
+        this.targetY = Math.min(h - 90, Math.max(12, this.targetY));
+        this.updatePositionTransform();
+        if (this.beastMode) this.updateBeastScale();
+        if (this.open) this.positionPopover();
+      },
+      { passive: true }
+    );
+  }
+
+  /* ------------------------ Live Store Reactions -------------------------- */
+
+  captureSnapshot() {
+    const s = this.store.state;
+    const today = this.store.ui.today;
+    const sum = getDaySummary(s, today, today);
+    this.prevPage = this.store.ui.page;
+    this.prevTasksDone = sum.completed;
+    this.prevWater = sum.water;
+    this.prevMood = sum.mood;
+    this.prevTxCount = s.transactions.length;
+    this.prevRoutineCount = s.routine.length;
+  }
+
+  reactToStoreChange() {
+    if (this.beastMode) {
+      this.captureSnapshot();
+      return;
+    }
+    const s = this.store.state;
+    const ui = this.store.ui;
+    const sum = getDaySummary(s, ui.today, ui.today);
+
+    if (this.prevPage && ui.page !== this.prevPage) {
+      this.prevPage = ui.page;
+      const lines = PAGE_LINES[ui.page];
+      if (lines && !this.isMuted() && !this.open && this.emotion !== "bothering") {
+        this.setEmotion("giggle", 3000);
+        this.speak(pickRandom(lines), { duration: 4800, trackIgnore: false });
+      }
+    }
+
+    if (this.prevTasksDone >= 0 && sum.completed > this.prevTasksDone) {
+      this.ignoredCount = 0;
+      this.setEmotion("giggle", 4000);
+      this.celebrate();
+      if (sum.total > 0 && sum.percent === 100) {
+        this.speak("100% DONE!! Unstoppable witch energy — Mina knew you'd never give up! 👑✨", {
+          duration: 7000,
+          trackIgnore: false,
+        });
+      } else {
+        this.speak(pickRandom(TASK_CHEERS), { duration: 4800, trackIgnore: false });
+      }
+    }
+
+    if (this.prevWater >= 0 && sum.water > this.prevWater) {
+      this.ignoredCount = 0;
+      this.setEmotion("giggle", 3000);
+      this.celebrate();
+      this.speak("Hydrated queen! Glowing skin + big brain energy! 💧✨", { duration: 4200, trackIgnore: false });
+    }
+
+    if (sum.mood && sum.mood !== this.prevMood) {
+      this.ignoredCount = 0;
+      if (/(Sad|Stressed|Tired)/.test(sum.mood)) {
+        this.setEmotion("comfort", 7000);
+        this.speak("Come here, bestie — stormy nights always pass and Mina's never leaving your side. 💜", {
+          duration: 7500,
+          trackIgnore: false,
+        });
+      } else {
+        this.setEmotion("giggle", 4000);
+        this.celebrate();
+        this.speak("YES!! That main-character glow looks amazing on you! ✨", {
+          duration: 4800,
+          trackIgnore: false,
+        });
+      }
+    }
+
+    if (this.prevTxCount >= 0 && s.transactions.length > this.prevTxCount) {
+      const latest = s.transactions[s.transactions.length - 1];
+      if (latest?.type === "expense") {
+        this.setEmotion("giggle", 3500);
+        this.speak("Ooh, spending LKR? My crystal ball saw that — still proud you tracked it! 😼💸", {
+          duration: 5200,
+          trackIgnore: false,
+        });
+      } else if (latest?.type === "income") {
+        this.setEmotion("giggle", 4000);
+        this.celebrate();
+        this.speak("Gold coins incoming!! Rich-witch era officially unlocked! ✨", {
+          duration: 5200,
+          trackIgnore: false,
+        });
+      }
+    }
+
+    if (this.prevRoutineCount === 0 && s.routine.length > 0) {
+      this.setEmotion("giggle", 4500);
+      this.celebrate();
+      this.speak("YES!! Your timetable is live — let's slay today's schedule! 🐾", {
+        duration: 5800,
+        trackIgnore: false,
+      });
+    }
+
+    this.captureSnapshot();
+  }
+
+  /* --------------------------- Speech Bubble UI --------------------------- */
+
+  speak(text, { decision = null, showPetCta = false, duration = 6000, trackIgnore = false } = {}) {
+    if (!this.speechEl || this.isMuted() || this.open) return;
+    this.activeSpeechDecision = decision;
+    this.speechVisible = true;
+    this.speechInteracted = false;
+    clearTimeout(this.speechTimer);
+
+    const w = window.innerWidth || 1024;
+    const onLeftHalf = this.currentX < w * 0.45;
+    const nearTop = this.currentY < 160;
+    this.speechEl.classList.toggle("align-left", onLeftHalf);
+    this.speechEl.classList.toggle("align-right", !onLeftHalf);
+    this.speechEl.classList.toggle("below-cat", nearTop);
+    this.speechEl.classList.toggle("bother-bubble", this.emotion === "bothering" || this.beastMode);
+
+    const titleLabel = this.beastMode
+      ? "🔥 WILD BEAST MINA!!"
+      : this.emotion === "bothering"
+        ? "😼 Mina wants pets!"
+        : this.emotion === "purring"
+          ? "💜 Mina (purring)"
+          : "✦ Mina";
+
+    this.speechEl.innerHTML = `
+      <div class="spirit-speech-top">
+        <span class="xs ${this.beastMode ? "text-danger" : this.emotion === "bothering" ? "text-warn" : "text-accent"}" style="font-weight:700">
+          ${titleLabel}
+        </span>
+        <button type="button" class="spirit-speech-x" data-speech-dismiss aria-label="Dismiss Mina">×</button>
+      </div>
+      <div class="spirit-speech-text">${esc(text)}</div>
+      ${
+        showPetCta || this.emotion === "bothering" || this.beastMode || decision
+          ? `<div class="actions" style="margin-top:7px;gap:6px">
+              ${
+                showPetCta || this.emotion === "bothering" || this.beastMode
+                  ? `<button type="button" class="spirit-speech-cta pet-cta" data-speech-pet style="flex:1">🐾 ${
+                      this.beastMode ? `Calm (${this.beastPets}/${BEAST_PETS_TO_CALM})` : "Pet Mina"
+                    }</button>`
+                  : ""
+              }
+              ${
+                decision && !this.beastMode
+                  ? `<button type="button" class="spirit-speech-cta" data-speech-act style="flex:1">${esc(
+                      decision.actionLabel
+                    )} →</button>`
+                  : ""
+              }
+            </div>`
+          : ""
+      }
+    `;
+
+    this.speechEl.classList.remove("hidden");
+    this.speechEl.querySelector("[data-speech-dismiss]")?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      this.speechInteracted = true;
+      if (!this.beastMode) this.markMinaTouched();
+      this.hideSpeech();
+      this.armIdleTimer(8000);
+    });
+    this.speechEl.querySelector("[data-speech-pet]")?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      this.petMina();
+    });
+    this.speechEl.querySelector("[data-speech-act]")?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      this.speechInteracted = true;
+      this.markMinaTouched();
+      this.ignoredCount = 0;
+      const d = this.activeSpeechDecision;
+      this.hideSpeech();
+      if (d) this.executeDecision(d);
+    });
+
+    this.speechTimer = setTimeout(() => {
+      const wasIgnored = trackIgnore && !this.speechInteracted;
+      this.hideSpeech();
+      if (wasIgnored) this.ignoredCount += 1;
+      this.armIdleTimer(IDLE_TALK_MS);
+    }, duration);
+  }
+
+  hideSpeech() {
+    clearTimeout(this.speechTimer);
+    this.speechVisible = false;
+    this.speechEl?.classList.add("hidden");
+  }
+
+  celebrate() {
+    if (!this.dockEl) return;
+    this.dockEl.classList.remove("spirit-celebrate");
+    void this.dockEl.offsetWidth;
+    this.dockEl.classList.add("spirit-celebrate");
+    clearTimeout(this.celebrateTimer);
+    this.celebrateTimer = setTimeout(() => {
+      this.dockEl?.classList.remove("spirit-celebrate");
+    }, 750);
+  }
+
+  /* ------------------------ Familiar Menu Popover ------------------------- */
+
+  toggleOpen() {
+    this.setOpen(!this.open);
+  }
+
+  setOpen(next) {
+    this.open = Boolean(next);
+    this.btnEl?.setAttribute("aria-expanded", this.open ? "true" : "false");
+    if (!this.popoverEl) return;
+    if (this.open) {
+      this.catchMina();
+      this.hideSpeech();
+      this.ignoredCount = 0;
+      if (!this.beastMode) this.setEmotion("friendly", 0);
+      this.oracleResult = null;
+      this.renderPopover();
+      this.popoverEl.classList.remove("hidden");
+      this.positionPopover();
+    } else {
+      this.popoverEl.classList.add("hidden");
+      if (!this.beastMode) this.catchMina();
+      this.armIdleTimer(IDLE_TALK_MS);
+    }
+  }
+
+  positionPopover() {
+    if (!this.popoverEl) return;
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    const panelW = Math.min(336, w - 20);
+    const panelH = this.popoverEl.offsetHeight || 390;
+    const isMobile = w <= 640;
+
+    let left = isMobile ? (w - panelW) / 2 : this.currentX - panelW + 66;
+    left = Math.max(10, Math.min(w - panelW - 10, left));
+
+    let top = this.currentY - panelH - 10;
+    if (top < 12) top = Math.min(h - panelH - 76, this.currentY + 72);
+    top = Math.max(12, top);
+
+    this.popoverEl.style.width = `${panelW}px`;
+    this.popoverEl.style.left = `${left.toFixed(0)}px`;
+    this.popoverEl.style.top = `${top.toFixed(0)}px`;
+  }
+
+  rollOracleDecision() {
+    const today = this.store.ui.today;
+    const sum = getDaySummary(this.store.state, today, today);
+    const candidates = [
+      ...sum.routineTasks.filter((t) => !t.done).map((t) => ({ label: t.task, kind: "Timetable" })),
+      ...sum.quickTasks.filter((q) => !q.done).map((q) => ({ label: q.text, kind: "Quick task" })),
+      ...(this.store.state.habits || [])
+        .filter((h) => !h.completedDates?.includes(today))
+        .map((h) => ({ label: h.name, kind: "Habit" })),
+      ...sortGoals(this.store.state.goals || [], today)
+        .filter((g) => !g.completed)
+        .slice(0, 3)
+        .map((g) => ({ label: g.title, kind: "Goal" })),
+    ];
+
+    this.oracleResult = candidates.length
+      ? pickRandom(candidates)
+      : { label: "Take a cute 10-minute break — you earned it! 💜", kind: "Mina's pick" };
+    this.setEmotion("giggle", 3000);
+    this.celebrate();
+    this.renderPopover();
+    this.positionPopover();
+  }
+
+  executeDecision(decision) {
+    this.setOpen(false);
+    if (decision.actionType === "open-timetable") {
+      this.store.openTimetableBuilder();
+      setTimeout(() => {
+        document.getElementById("timetableEditorCard")?.scrollIntoView({ behavior: "smooth", block: "start" });
+      }, 60);
+    } else if (decision.actionType === "bring-carryover") {
+      this.store.bringCarryoverTasksToToday();
+    } else if (decision.actionType === "add-water") {
+      const cur = getDaySummary(this.store.state, this.store.ui.today, this.store.ui.today).water;
+      this.store.setWaterCount(cur + 1, this.store.ui.today);
+      this.store.notifyToast("Hydration +1 glass ✓");
+    } else if (decision.actionType === "focus-home") {
+      this.store.navigate("Home");
+      setTimeout(() => {
+        document.getElementById("toggleFocusEditBtn")?.click();
+      }, 80);
+    } else if (decision.actionType === "scroll-checklist") {
+      this.store.navigate("Home");
+      setTimeout(() => {
+        document.getElementById("dailyChecklistCard")?.scrollIntoView({ behavior: "smooth", block: "center" });
+      }, 80);
+    } else {
+      this.store.navigate(decision.target || "Home");
+    }
+  }
+
+  renderPopover() {
+    if (!this.popoverEl) return;
+    const decision = decideNextAction(this.store.state, this.store.ui);
+    const affection = this.store.state.profile?.mina?.affection || 3;
+    const muted = this.isMuted();
+
+    this.popoverEl.innerHTML = `
+      <div class="spirit-panel-head">
+        <div class="actions" style="gap:6px">
+          ${icon("Sparkle", 15)}
+          <strong>Mina</strong>
+          <span class="badge tabular" title="Mina's affection">♥ ${affection}</span>
+        </div>
+        <div class="actions" style="gap:4px">
+          <button type="button" class="btn small" data-spirit-pet>🐾 Pet</button>
+          <button type="button" class="btn small ghost" data-spirit-mute>${muted ? "Wake" : "Quiet"}</button>
+          <button type="button" class="btn small ghost" data-spirit-close aria-label="Close Mina menu">${icon("Close", 14)}</button>
+        </div>
+      </div>
+
+      <div class="xs muted" style="margin-bottom:8px">
+        Rub Mina to pet · Hold 1s &amp; drag to move · Double-tap for menu · Ignore 1m = Wild Beast!
+      </div>
+
+      <form id="askMinaForm" class="actions" style="margin-bottom:10px;gap:6px">
+        <input id="askMinaInput" class="field" style="flex:1;min-height:36px;padding:6px 10px" placeholder="Ask Mina (joke, stuck, budget, plan)…" maxlength="160">
+        <button type="submit" class="btn small primary">Ask</button>
+      </form>
+
+      ${
+        this.chatReply
+          ? `<div class="inner-tile" style="margin-bottom:10px;border-color:var(--orchid-400)">
+              <div class="xs text-accent" style="font-weight:700">✦ Mina says:</div>
+              <div class="xs" style="margin-top:3px;line-height:1.45">${esc(this.chatReply.reply)}</div>
+            </div>`
+          : ""
+      }
+
+      <div class="spirit-rec-box">
+        <div class="xs text-accent" style="font-weight:700;text-transform:uppercase;letter-spacing:0.07em">Next Smart Move</div>
+        <div class="small" style="font-weight:700;margin:4px 0">${esc(decision.title)}</div>
+        <div class="actions" style="margin-top:8px">
+          <button type="button" class="btn small primary" data-spirit-act style="flex:1">${esc(decision.actionLabel)}</button>
+          <button type="button" class="btn small" data-spirit-oracle>Decide</button>
+        </div>
+      </div>
+
+      ${
+        this.oracleResult
+          ? `<div class="inner-tile" style="margin-top:8px;border-color:var(--status-warn)">
+              <div class="xs text-warn" style="font-weight:700">✦ Mina's Pick (${esc(this.oracleResult.kind)})</div>
+              <div class="xs" style="font-weight:600;margin-top:2px">${esc(this.oracleResult.label)}</div>
+            </div>`
+          : ""
+      }
+
+      <div class="spirit-shortcuts" style="margin-top:10px">
+        <button type="button" class="quick-chip" data-spirit-timetable>✦ Timetable</button>
+        <button type="button" class="quick-chip" data-spirit-go="Habits">Habits</button>
+        <button type="button" class="quick-chip" data-spirit-go="Goals">Goals</button>
+        <button type="button" class="quick-chip" data-spirit-go="Money">Money</button>
+        <button type="button" class="quick-chip" data-spirit-beast>🔥 Test Beast</button>
+      </div>
+    `;
+
+    decorateSpookyBranches(this.popoverEl);
+
+    this.popoverEl.querySelector("[data-spirit-close]")?.addEventListener("click", () => this.setOpen(false));
+    this.popoverEl.querySelector("[data-spirit-pet]")?.addEventListener("click", () => {
+      this.setOpen(false);
+      this.petMina();
+    });
+    this.popoverEl.querySelector("[data-spirit-mute]")?.addEventListener("click", () => {
+      const next = !this.isMuted();
+      this.store.setMinaMuted(next);
+      if (next) this.hideSpeech();
+      this.renderPopover();
+    });
+    this.popoverEl.querySelector("#askMinaForm")?.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const inp = this.popoverEl.querySelector("#askMinaInput");
+      this.chatReply = askMinaBrain(inp?.value || "", this.store.state, this.store.ui);
+      this.setEmotion("giggle", 3000);
+      this.celebrate();
+      this.renderPopover();
+      this.positionPopover();
+    });
+    this.popoverEl.querySelector("[data-spirit-act]")?.addEventListener("click", () => {
+      this.executeDecision(decision);
+    });
+    this.popoverEl.querySelector("[data-spirit-oracle]")?.addEventListener("click", () => {
+      this.rollOracleDecision();
+    });
+    this.popoverEl.querySelector("[data-spirit-timetable]")?.addEventListener("click", () => {
+      this.setOpen(false);
+      this.store.openTimetableBuilder();
+      setTimeout(() => {
+        document.getElementById("timetableEditorCard")?.scrollIntoView({ behavior: "smooth", block: "start" });
+      }, 60);
+    });
+    this.popoverEl.querySelector("[data-spirit-beast]")?.addEventListener("click", () => {
+      this.setOpen(false);
+      this.enterBeastMode();
+    });
+    this.popoverEl.querySelectorAll("[data-spirit-go]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        this.setOpen(false);
+        this.store.navigate(btn.dataset.spiritGo);
+      });
+    });
+  }
+}

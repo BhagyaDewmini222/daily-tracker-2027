@@ -1,0 +1,144 @@
+/**
+ * Progressive Web App (PWA) Installation & Service Worker Manager.
+ * - Registers `./sw.js` cleanly for full offline app-shell support.
+ * - Captures `beforeinstallprompt` on Desktop Chrome/Edge & Android Chrome for 1-tap native install.
+ * - Detects iOS Safari and standalone installed mode to show tailored Add-to-Home-Screen guidance.
+ * - Notifies when a newer Service Worker version is ready to activate.
+ */
+
+export class PwaManager {
+  constructor() {
+    this.deferredPrompt = null;
+    this.installed = this.detectStandalone();
+    this.isIOS = this.detectIOS();
+    this.swRegistration = null;
+    this.updateWaiting = false;
+    this.listeners = new Set();
+  }
+
+  detectStandalone() {
+    if (typeof window === "undefined") return false;
+    return (
+      window.matchMedia?.("(display-mode: standalone)")?.matches ||
+      window.matchMedia?.("(display-mode: window-controls-overlay)")?.matches ||
+      window.navigator?.standalone === true
+    );
+  }
+
+  detectIOS() {
+    if (typeof navigator === "undefined") return false;
+    const ua = navigator.userAgent || "";
+    return /iPhone|iPad|iPod/i.test(ua) || (ua.includes("Mac") && "ontouchend" in document);
+  }
+
+  getState() {
+    return {
+      installed: this.installed,
+      canPromptNative: Boolean(this.deferredPrompt) && !this.installed,
+      isIOS: this.isIOS,
+      canShowInstallAction: !this.installed,
+      updateWaiting: this.updateWaiting,
+    };
+  }
+
+  subscribe(fn) {
+    this.listeners.add(fn);
+    return () => this.listeners.delete(fn);
+  }
+
+  emit() {
+    const snap = this.getState();
+    for (const fn of this.listeners) fn(snap);
+  }
+
+  init({ onUpdateReady = null } = {}) {
+    if (typeof window === "undefined") return;
+
+    window.addEventListener("beforeinstallprompt", (e) => {
+      e.preventDefault();
+      this.deferredPrompt = e;
+      this.emit();
+    });
+
+    window.addEventListener("appinstalled", () => {
+      this.installed = true;
+      this.deferredPrompt = null;
+      this.emit();
+    });
+
+    const mq = window.matchMedia?.("(display-mode: standalone)");
+    mq?.addEventListener?.("change", (e) => {
+      this.installed = e.matches;
+      this.emit();
+    });
+
+    // Register Service Worker only on secure contexts (HTTPS or localhost)
+    if (
+      "serviceWorker" in navigator &&
+      (location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1")
+    ) {
+      navigator.serviceWorker
+        .register("./sw.js", { scope: "./" })
+        .then((reg) => {
+          this.swRegistration = reg;
+          if (reg.waiting) {
+            this.updateWaiting = true;
+            this.emit();
+            onUpdateReady?.();
+          }
+          reg.addEventListener("updatefound", () => {
+            const installing = reg.installing;
+            if (!installing) return;
+            installing.addEventListener("statechange", () => {
+              if (installing.state === "installed" && navigator.serviceWorker.controller) {
+                this.updateWaiting = true;
+                this.emit();
+                onUpdateReady?.();
+              }
+            });
+          });
+        })
+        .catch((err) => {
+          console.info("Service Worker registration skipped:", err?.message);
+        });
+    }
+  }
+
+  /**
+   * Triggers native browser install dialog when available,
+   * otherwise returns `{ outcome: "guide" }` so the UI can show clean manual browser instructions.
+   */
+  async triggerInstall() {
+    if (this.installed) {
+      return { outcome: "already-installed" };
+    }
+    if (this.deferredPrompt) {
+      const promptEvent = this.deferredPrompt;
+      this.deferredPrompt = null;
+      try {
+        await promptEvent.prompt();
+        const choice = await promptEvent.userChoice;
+        if (choice?.outcome === "accepted") {
+          this.installed = true;
+        }
+        this.emit();
+        return { outcome: choice?.outcome || "dismissed" };
+      } catch {
+        this.emit();
+        return { outcome: "guide" };
+      }
+    }
+    return { outcome: "guide", isIOS: this.isIOS };
+  }
+
+  applyPendingUpdate() {
+    if (this.swRegistration?.waiting) {
+      this.swRegistration.waiting.postMessage({ type: "SKIP_WAITING" });
+      navigator.serviceWorker.addEventListener("controllerchange", () => {
+        window.location.reload();
+      });
+    } else {
+      window.location.reload();
+    }
+  }
+}
