@@ -35,6 +35,7 @@ import {
   detectLanguageProfile,
   detectUserLanguage,
   listenLukaVoiceCommand,
+  pickBestTranscriptCandidate,
   sanitizeForCatSpeech,
   speakLukaCatVoice,
 } from "../src/services/lukaVoice.js";
@@ -426,4 +427,83 @@ test("APK 8: Popup-Free Background Listening, Auto Strategy Selection, Zero Manu
     assert.ok(catSrc.includes(cls), `catSpirit.js should trigger ${cls}`);
     assert.ok(cssSrc.includes(`.${cls}`), `styles/app.css should animate .${cls}`);
   }
+});
+
+test("APK 9: Native Android Bilingual LukaSpeechPlugin (Sinhala + English) & Natural Spoken Sinhala Commands", async () => {
+  globalThis.localStorage = createMemoryStorage();
+
+  // 1. Native Android LukaSpeechPlugin exists and is registered in MainActivity before super.onCreate
+  const pluginJava = fs.readFileSync(
+    path.join(ROOT, "android/app/src/main/java/com/my2027/witchcat/LukaSpeechPlugin.java"),
+    "utf8"
+  );
+  const mainActJava = fs.readFileSync(
+    path.join(ROOT, "android/app/src/main/java/com/my2027/witchcat/MainActivity.java"),
+    "utf8"
+  );
+  assert.ok(pluginJava.includes("EXTRA_ADDITIONAL_LANGUAGES"));
+  assert.ok(pluginJava.includes("ENABLE_LANGUAGE_DETECTION"));
+  assert.ok(pluginJava.includes("ENABLE_LANGUAGE_SWITCH"));
+  assert.ok(pluginJava.includes("lukaPartial"));
+  assert.ok(pluginJava.includes("lukaVoiceLevel"));
+  assert.ok(mainActJava.includes("registerPlugin(LukaSpeechPlugin.class)"));
+
+  // 2. listenLukaVoiceCommand prefers LukaSpeech.startBilingual with si-LK primary + en-US fallback & picks best hypothesis!
+  let startArgs = null;
+  const mockBilingualWin = {
+    Capacitor: {
+      isNativePlatform: () => true,
+      Plugins: {
+        LukaSpeech: {
+          available: async () => ({ available: true }),
+          checkPermissions: async () => ({ microphone: "granted" }),
+          addListener: async () => ({ remove: async () => {} }),
+          startBilingual: async (opts) => {
+            startArgs = opts;
+            return {
+              matches: ["මට ටිකක්", "කෑම වලට රුපියල් 500ක් වියදම් වුණා"],
+              language: "si-LK",
+            };
+          },
+        },
+      },
+    },
+  };
+  const heard = await listenLukaVoiceCommand({
+    win: mockBilingualWin,
+    commandMatcher: parseLocalVoiceOrTextCommand,
+  });
+  assert.equal(startArgs.primaryLanguage, "si-LK");
+  assert.equal(startArgs.fallbackLanguage, "en-US");
+  assert.equal(heard.ok, true);
+  assert.equal(heard.transcript, "කෑම වලට රුපියල් 500ක් වියදම් වුණා");
+
+  // 3. Distinguishes real Sinhala vs pure English phonetically transcribed into Sinhala letters by si-LK mic
+  assert.equal(detectLanguageProfile("මට වතුර වීදුරුවක් දාන්න").lang, "si");
+  assert.equal(detectLanguageProfile("කොහොමද ලූකා").lang, "si");
+  const phoneticEn = detectLanguageProfile("හෙලෝ ලූකා හව් ආ යූ");
+  assert.equal(phoneticEn.lang, "en");
+  assert.equal(phoneticEn.style, "english_in_sinhala_script");
+
+  // 4. Natural spoken Sinhala & Sinhala-phonetic English commands parse cleanly!
+  const cExp = parseLocalVoiceOrTextCommand("කෑම වලට රුපියල් 500ක් වියදම් වුණා");
+  assert.equal(cExp?.type, "add_transaction");
+  assert.equal(cExp?.amount, 500);
+  assert.equal(cExp?.txType, "expense");
+
+  const cInc = parseLocalVoiceOrTextCommand("රුපියල් පන්දාහක් ලැබුණා");
+  assert.equal(cInc?.type, "add_transaction");
+  assert.equal(cInc?.amount, 5000);
+  assert.equal(cInc?.txType, "income");
+
+  const cRem = parseLocalVoiceOrTextCommand("විනාඩි 15කින් පාඩම් කරන්න මතක් කරන්න");
+  assert.equal(cRem?.type, "add_reminder");
+  assert.equal(cRem?.inMinutes, 15);
+
+  assert.equal(parseLocalVoiceOrTextCommand("මට හරිම මහන්සියි")?.type, "set_mood");
+  assert.equal(parseLocalVoiceOrTextCommand("මුදල් පෙන්නන්න")?.page, "Money");
+  assert.equal(parseLocalVoiceOrTextCommand("ඕපන් මනී")?.page, "Money");
+  assert.equal(parseLocalVoiceOrTextCommand("පොත කියවන්න වැඩක් දාන්න")?.type, "add_quick_task");
+  assert.equal(parseLocalVoiceOrTextCommand("කෙමිස්ට්‍රි වැඩේ ඉවරයි")?.type, "complete_task");
+  assert.equal(pickBestTranscriptCandidate(["um", "මට වතුර දාන්න"], parseLocalVoiceOrTextCommand), "මට වතුර දාන්න");
 });

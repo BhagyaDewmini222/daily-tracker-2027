@@ -34,6 +34,7 @@ import {
 import {
   formatMistakeCoachReply,
   inspectUserActivityIssue,
+  parseLocalVoiceOrTextCommand,
 } from "../services/lukaAgentActions.js";
 import {
   listenLukaVoiceCommand,
@@ -1578,13 +1579,25 @@ export class BlackCatSpirit {
       forceWhileSleeping: true,
     });
 
-    // Background native listening (`popup: false`) — ZERO Google popup dialog!
+    // Background native bilingual listening (Sinhala + English simultaneously, ZERO Google popup!)
     const heard = await listenLukaVoiceCommand({
+      commandMatcher: parseLocalVoiceOrTextCommand,
       onSpeechStart: () => {
         this.dockEl?.classList.add("luka-heard-speech");
       },
+      onPartial: (partialText) => {
+        if (!this.isListeningVoice) return;
+        const txtEl = this.speechEl?.querySelector(".spirit-speech-text");
+        if (txtEl) txtEl.textContent = `🎤 “${partialText}”`;
+      },
+      onVoiceLevel: (rms) => {
+        if (!this.isListeningVoice || !this.dockEl) return;
+        const scale = (1 + Math.min(0.24, Math.max(0, rms) * 0.022)).toFixed(3);
+        this.dockEl.style.setProperty("--luka-rms-scale", scale);
+      },
       onSpeechEnd: () => {
         this.dockEl?.classList.remove("luka-heard-speech");
+        this.dockEl?.style.removeProperty("--luka-rms-scale");
       },
     });
     this.isListeningVoice = false;

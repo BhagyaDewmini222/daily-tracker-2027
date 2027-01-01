@@ -4258,9 +4258,12 @@ html[data-perf="lite"] .cat-spirit-btn .spirit-svg {
   pointer-events: none;
 }
 
-/* 1. Listening Silently in Background (radar soundwaves + perked attentive ears + lean!) */
+/* 1. Listening Silently in Background (radar soundwaves + perked attentive ears + live voice RMS bounce!) */
 .luka-state-listening .luka-soundwaves {
   opacity: 1;
+  transform-origin: 40px 40px;
+  transform: scale(var(--luka-rms-scale, 1));
+  transition: transform 90ms ease-out;
 }
 
 .luka-state-listening .luka-wave-1 {

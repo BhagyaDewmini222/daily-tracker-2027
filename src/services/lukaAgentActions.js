@@ -30,17 +30,43 @@ const VALID_PAGES = {
   reminder: "Reminders",
   profile: "Profile",
   settings: "Profile",
-  // Sinhala page keywords
+  // Sinhala & Sinhala-phonetic English page keywords
   "මුල්": "Home",
+  "හෝම්": "Home",
   "කැලැන්ඩර": "Calendar",
+  "කැලැන්ඩර්": "Calendar",
+  "ප්‍රගති": "Progress",
+  "ප්‍රොග්‍රස්": "Progress",
   "පුරුදු": "Habits",
+  "හැබිට්": "Habits",
   "ඉලක්ක": "Goals",
+  "ගෝල්": "Goals",
   "ඩයරි": "Journal",
+  "ජර්නල්": "Journal",
+  "මූඩ්": "Mood",
   "මුදල්": "Money",
+  "සල්ලි": "Money",
   "වියදම්": "Money",
+  "මනී": "Money",
   "මතක්": "Reminders",
+  "රිමයින්ඩර්": "Reminders",
   "සැකසුම්": "Profile",
+  "ප්‍රොෆයිල්": "Profile",
 };
+
+function normalizeSpokenSinhalaNumbers(text) {
+  return String(text || "")
+    .replace(/පන්දාහක්|පන්දාහ/g, "5000")
+    .replace(/දෙදාහක්|දෙදාහ/g, "2000")
+    .replace(/දාහක්|දාහ/g, "1000")
+    .replace(/පන්සීයක්|පන්සියයක්|පන්සීය/g, "500")
+    .replace(/සීයක්|සියයක්|සීය/g, "100")
+    .replace(/තිහකින්|තිහ/g, "30")
+    .replace(/විස්සකින්|විස්ස/g, "20")
+    .replace(/පහළොවකින්|පහළොව/g, "15")
+    .replace(/දහයකින්|දහය/g, "10")
+    .replace(/පහකින්|පහක්/g, "5");
+}
 
 function normalizeMood(raw) {
   const s = String(raw || "").toLowerCase();
@@ -68,50 +94,50 @@ function futureIsoInMinutes(minutes) {
  * Works even without internet AND acts as a safety net alongside NVIDIA AI JSON actions!
  */
 export function parseLocalVoiceOrTextCommand(rawText) {
-  const text = String(rawText || "").trim();
+  const text = normalizeSpokenSinhalaNumbers(String(rawText || "").trim());
   if (!text) return null;
   const low = text.toLowerCase();
 
   // 1. Undo
-  if (/^(undo|undo last|revert|ආපසු ගන්න|අවලංගු කරන්න)\b/i.test(text)) {
+  if (/^(undo|undo last|revert|ආපසු ගන්න|අවලංගු කරන්න|අන්ඩූ)\b/i.test(text) || /(ආපසු ගන්න|අවලංගු කරන්න|අන්ඩූ)/.test(text)) {
     return { type: "undo" };
   }
 
   // 2. Sleep / Wake Luka
-  if (/(go to sleep|sleep luka|luka sleep|නිදාගන්න|නිදා ගන්න|nidaganna)/i.test(low)) {
+  if (/(go to sleep|sleep luka|luka sleep|නිදාගන්න|නිදා ගන්න|නිදියන්න|nidaganna|ස්ලීප් ලූකා)/i.test(low)) {
     return { type: "sleep_luka" };
   }
-  if (/(wake up luka|luka wake|ඇහැරෙන්න|aharenna)/i.test(low)) {
+  if (/(wake up luka|luka wake|ඇහැරෙන්න|ඇහැරියන්|aharenna|වේක් අප්)/i.test(low)) {
     return { type: "wake_luka" };
   }
 
   // 3. Weather refresh
-  if (/(check weather|refresh weather|update weather|what'?s the weather|කාලගුණය|kalagunaya)/i.test(low)) {
+  if (/(check weather|refresh weather|update weather|what'?s the weather|කාලගුණ|වෙදර්|kalagunaya)/i.test(low)) {
     return { type: "refresh_weather" };
   }
 
-  // 4. Water / Hydration (standard + broken English + diverse Singlish: wathura / watura / water +1 / water add)
-  const waterSetMatch = text.match(/(?:set water(?: to)?|water)\s+(\d{1,2})\b/i);
-  if (waterSetMatch) {
+  // 4. Water / Hydration (standard + broken English + Singlish + spoken Sinhala + Sinhala-phonetic English)
+  const waterSetMatch = text.match(/(?:set water(?: to)?|water|වතුර වීදුරු)\s+(\d{1,2})\b/i);
+  if (waterSetMatch && !/(බිව්වා|දාන්න|එකතු)/.test(text)) {
     return { type: "set_water", count: Number(waterSetMatch[1]) };
   }
   if (
-    /(add water|water add|water\s*\+\s*1|drink(?:ing|ed)?\s*(?:\d+\s*)?water|drank water|drunk water|\+1 water|log water|වතුර|wathura|watura|wathur)/i.test(
+    /(add water|water add|water\s*\+\s*1|drink(?:ing|ed)?\s*(?:\d+\s*)?water|drank water|drunk water|\+1 water|log water|වතුර|වෝටර්|ඇඩ් වෝටර්|wathura|watura|wathur)/i.test(
       low
     ) &&
-    !/(how much|left|goal|\?)/i.test(low)
+    !/(how much|left|goal|කීයක්|\?)/i.test(low)
   ) {
     return { type: "add_water", delta: 1 };
   }
 
   // 5. Carryover
-  if (/(bring carryover|pull carryover|move unfinished|carryover)/i.test(low)) {
+  if (/(bring carryover|pull carryover|move unfinished|carryover|ඉතිරි වැඩ ගේන්න)/i.test(low)) {
     return { type: "bring_carryover" };
   }
 
-  // 6. Add Reminder ("remind me in 30 minutes to study" / "10 min passe matak krnna study" / "විනාඩි 30කින් මතක් කරන්න ...")
+  // 6. Add Reminder (English + Singlish + spoken Sinhala natural word order: "විනාඩි 15කින් ... මතක් කරන්න" OR "... මතක් කරන්න")
   const remMinMatch = text.match(
-    /(?:remind(?: me)?|මතක් කරන්න|mathak\s*(?:karanna|krnna)|matak\s*(?:karanna|krnna)).*?(\d{1,3})\s*(?:minutes|minute|mins|min|විනාඩි|vinadi)(?:\s+(?:to|about|for|passe|psse))?\s*(.+)?/i
+    /(?:remind(?: me)?|මතක් කරන්න|මතක් කරපන්|mathak\s*(?:karanna|krnna)|matak\s*(?:karanna|krnna)).*?(\d{1,3})\s*(?:minutes|minute|mins|min|විනාඩි|vinadi)(?:කින්|ක්)?(?:\s+(?:to|about|for|passe|psse|පස්සේ))?\s*(.+)?/i
   );
   if (remMinMatch) {
     const mins = Number(remMinMatch[1]) || 15;
@@ -119,100 +145,142 @@ export function parseLocalVoiceOrTextCommand(rawText) {
     return { type: "add_reminder", text: remText, inMinutes: mins };
   }
   const remPrefixMinMatch = text.match(
-    /(\d{1,3})\s*(?:minutes|minute|mins|min|විනාඩි|vinadi)\s*(?:passe|psse|later|in)?\s*(?:mathak|matak|මතක්)\s*(?:karanna|krnna|කරන්න)\s*(.+)?/i
+    /(?:විනාඩි\s*)?(\d{1,3})\s*(?:minutes|minute|mins|min|විනාඩි|vinadi)?(?:කින්|ක්)?\s*(?:passe|psse|later|in|පස්සේ)?\s*(.+?)\s*(?:mathak|matak|මතක්)\s*(?:karanna|krnna|කරන්න|කරපන්)/i
   );
-  if (remPrefixMinMatch) {
+  if (remPrefixMinMatch && /(විනාඩි|min|vinadi|කින්)/.test(text)) {
     return {
       type: "add_reminder",
       text: (remPrefixMinMatch[2] || "Quick reminder").trim(),
       inMinutes: Number(remPrefixMinMatch[1]) || 15,
     };
   }
+  const remPrefixMinAfter = text.match(
+    /(\d{1,3})\s*(?:minutes|minute|mins|min|විනාඩි|vinadi)(?:කින්)?\s*(?:passe|psse|later|in|පස්සේ)?\s*(?:mathak|matak|මතක්)\s*(?:karanna|krnna|කරන්න)\s*(.+)?/i
+  );
+  if (remPrefixMinAfter) {
+    return {
+      type: "add_reminder",
+      text: (remPrefixMinAfter[2] || "Quick reminder").trim(),
+      inMinutes: Number(remPrefixMinAfter[1]) || 15,
+    };
+  }
   const remSimpleMatch = text.match(
-    /^(?:remind(?: me)?(?: to)?|add reminder|set reminder|මතක් කරන්න|mathak\s*(?:karanna|krnna)|matak\s*(?:karanna|krnna))\s+(.+)/i
+    /^(?:remind(?: me)?(?: to)?|add reminder|set reminder|රිමයින්ඩර්(?:\s+එකක්)?(?:\s+දාන්න)?|මට\s+)?(?:මතක් කරන්න|මතක් කරපන්|mathak\s*(?:karanna|krnna)|matak\s*(?:karanna|krnna))\s+(.+)/i
   );
   if (remSimpleMatch) {
     return { type: "add_reminder", text: remSimpleMatch[1].trim(), inMinutes: 30 };
   }
+  const remSuffixSi = text.match(/^(?:මට\s+)?(.+?)\s+(?:කියලා\s+)?(?:මතක් කරන්න|මතක් කරපන්|රිමයින්ඩර් දාන්න)$/);
+  if (remSuffixSi && remSuffixSi[1].length >= 2) {
+    return { type: "add_reminder", text: remSuffixSi[1].trim(), inMinutes: 30 };
+  }
 
-  // 7. Add Money Transaction (standard + broken English "500 spent food" + Singlish "500k wiyadam una lunch" / "wiyadam 500")
+  // 7. Add Money Transaction (English + Singlish + natural spoken Sinhala verb-first OR amount-first!)
   const expMatch = text.match(
-    /(?:add expense|spent|spend|paid|cost|expense|වියදම|වියදම්|viyadam|wiyadam|viyadama|wiyadama)[^\d]*(\d+(?:\.\d{1,2})?)\s*k?\s*(?:rs\.?|lkr|rupees?|රුපියල්)?\s*(?:on|for|walata)?\s*(.*)/i
+    /(?:add expense|spent|spend|paid|cost|expense|ස්පෙන්ට්|වියදම|වියදම්|viyadam|wiyadam|viyadama|wiyadama)[^\d]*(\d+(?:\.\d{1,2})?)\s*(?:k|ක්)?\s*(?:rs\.?|lkr|rupees?|රුපියල්)?\s*(?:on|for|walata|වලට|එකට)?\s*(.*)/i
   );
   if (expMatch) {
     const amount = Number(expMatch[1]);
-    const desc = (expMatch[2] || "Quick expense").replace(/^(?:una|wuna|wela)\s+/i, "").trim() || "Quick expense";
+    const desc = (expMatch[2] || "Quick expense").replace(/^(?:una|wuna|wela|වුණා|කළා|ගියා)\s+/i, "").trim() || "Quick expense";
     if (amount > 0) return { type: "add_transaction", txType: "expense", amount, desc };
   }
   const expAmountFirst = text.match(
-    /(?:ada\s+|today\s+)?(?:rs\.?|lkr)?\s*(\d+(?:\.\d{1,2})?)\s*(?:k|rs\.?|lkr|rupees?)?\s*(?:spent|spend|paid|cost|viyadam|wiyadam)\s*(?:una|wuna|on|for)?\s*(.*)/i
+    /(?:ada\s+|today\s+|අද\s+)?(?:rs\.?|lkr|රුපියල්)?\s*(\d+(?:\.\d{1,2})?)\s*(?:k|ක්|rs\.?|lkr|rupees?)?\s*(?:spent|spend|paid|cost|viyadam|wiyadam|වියදම්|වියදම|ගෙව්වා|ගියා)\s*(?:una|wuna|වුණා|කළා|on|for|වලට|එකට)?\s*(.*)/i
   );
   if (expAmountFirst) {
     const amount = Number(expAmountFirst[1]);
-    const desc = (expAmountFirst[2] || "Quick expense").replace(/\b(walata|una|wuna)\b/gi, "").trim() || "Quick expense";
+    const desc = (expAmountFirst[2] || "Quick expense").replace(/\b(walata|una|wuna)\b/gi, "").replace(/(වලට|එකට|වුණා|කළා)/g, "").trim() || "Quick expense";
+    if (amount > 0) return { type: "add_transaction", txType: "expense", amount, desc };
+  }
+  // Natural Sinhala "කෑම වලට රුපියල් 500ක් වියදම් වුණා / ගෙව්වා / ගියා"
+  const expSiSubjectFirst = text.match(
+    /^(?:අද\s+)?(.+?)\s+(?:වලට|එකට|සඳහා)\s+(?:රුපියල්\s*)?(\d+(?:\.\d{1,2})?)(?:ක්)?\s*(?:වියදම්|වියදම|ගෙව්වා|ගියා)/
+  );
+  if (expSiSubjectFirst) {
+    const amount = Number(expSiSubjectFirst[2]);
+    const desc = expSiSubjectFirst[1].trim() || "වියදම";
     if (amount > 0) return { type: "add_transaction", txType: "expense", amount, desc };
   }
   const incMatch = text.match(
-    /(?:add income|earned|received|got salary|income|ආදායම|ආදායම්|adayam)[^\d]*(\d+(?:\.\d{1,2})?)\s*(?:rs\.?|lkr|rupees?|රුපියල්)?\s*(?:from|for)?\s*(.*)/i
+    /(?:add income|earned|received|got salary|income|ආදායම|ආදායම්|පඩි|adayam)[^\d]*(\d+(?:\.\d{1,2})?)\s*(?:ක්)?\s*(?:rs\.?|lkr|rupees?|රුපියල්)?\s*(?:from|for)?\s*(.*)/i
   );
   if (incMatch) {
     const amount = Number(incMatch[1]);
-    const desc = (incMatch[2] || "Income").trim() || "Income";
+    const desc = (incMatch[2] || "Income").replace(/^(?:ලැබුණා|ආවා)\s*/, "").trim() || "Income";
+    if (amount > 0) return { type: "add_transaction", txType: "income", amount, desc };
+  }
+  const incSiAmountFirst = text.match(
+    /(?:රුපියල්\s*)?(\d+(?:\.\d{1,2})?)(?:ක්)?\s*(?:ලැබුණා|ආදායම|ආදායම්|ආවා)\s*(.*)/
+  );
+  if (incSiAmountFirst) {
+    const amount = Number(incSiAmountFirst[1]);
+    const desc = (incSiAmountFirst[2] || "ආදායම").trim() || "ආදායම";
     if (amount > 0) return { type: "add_transaction", txType: "income", amount, desc };
   }
 
-  // 8. Add Quick Task (standard + broken English "task add study" + diverse Singlish "weda ekk dnna ...", "wada ekak danna ...")
+  // 8. Add Quick Task (English + broken English + Singlish + spoken Sinhala + Sinhala-phonetic English)
   const taskMatch = text.match(
-    /^(?:add(?: a)?(?: quick)? task|task add|add todo|todo add|new task|add to my tasks|වැඩක් දාන්න|ටාස්ක් එකක් දාන්න|(?:task|wada|weda)\s+(?:ekak|ekk)\s+(?:danna|dnna))\s*[:\-]?\s*(.+)/i
+    /^(?:add(?: a)?(?: quick)? task|task add|add todo|todo add|new task|add to my tasks|ඇඩ් ටාස්ක්|වැඩක් දාන්න|වැඩක් එකතු කරන්න|ටාස්ක් එකක් දාන්න|(?:task|wada|weda)\s+(?:ekak|ekk)\s+(?:danna|dnna))\s*[:\-]?\s*(.+)/i
   );
   if (taskMatch) {
     return { type: "add_quick_task", text: taskMatch[1].trim() };
   }
+  const taskSiSuffix = text.match(/^(.+?)\s+(?:කියලා\s+)?(?:වැඩක් දාන්න|ටාස්ක් එකක් දාන්න|වැඩ ලැයිස්තුවට දාන්න|එකතු කරන්න)$/);
+  if (taskSiSuffix && taskSiSuffix[1].length >= 2 && !/(වතුර|පුරුද්ද|ඉලක්ක|මතක්)/.test(taskSiSuffix[1])) {
+    return { type: "add_quick_task", text: taskSiSuffix[1].trim() };
+  }
 
-  // 9. Complete Task ("complete study physics", "mark workout done", "finish biology")
-  const doneMatch = text.match(/^(?:complete|finish|check off|mark done|done with)\s+(.+?)(?:\s+done)?$/i);
+  // 9. Complete Task (English + spoken Sinhala)
+  const doneMatch = text.match(/^(?:complete|finish|check off|mark done|done with|කම්ප්ලීට්|ඉවර කළා)\s+(.+?)(?:\s+done)?$/i);
   if (doneMatch && doneMatch[1].length >= 2) {
     return { type: "complete_task", query: doneMatch[1].trim() };
   }
+  const doneSiSuffix = text.match(/^(.+?)\s+(?:වැඩේ\s+)?(?:ඉවරයි|ඉවර කළා|සම්පූර්ණ කළා)$/);
+  if (doneSiSuffix && doneSiSuffix[1].length >= 2) {
+    return { type: "complete_task", query: doneSiSuffix[1].trim() };
+  }
 
   // 10. Set Daily Focus
-  const focusMatch = text.match(/^(?:set(?: today'?s)? focus(?: to)?|today'?s focus is|focus on)\s*[:\-]?\s*(.+)/i);
+  const focusMatch = text.match(/^(?:set(?: today'?s)? focus(?: to)?|today'?s focus is|focus on|සෙට් ෆෝකස්|අද ප්‍රධාන වැඩේ)\s*[:\-]?\s*(.+)/i);
   if (focusMatch) {
     return { type: "set_focus", text: focusMatch[1].trim() };
   }
 
-  // 11. Add Habit / Check Habit
-  const addHabMatch = text.match(/^(?:add(?: a)? habit|new habit|පුරුද්දක් දාන්න)\s*[:\-]?\s*(.+)/i);
+  // 11. Add Habit
+  const addHabMatch = text.match(/^(?:add(?: a)? habit|new habit|පුරුද්දක් දාන්න|ඇඩ් හැබිට්)\s*[:\-]?\s*(.+)/i);
   if (addHabMatch) {
     return { type: "add_habit", name: addHabMatch[1].trim() };
   }
 
   // 12. Add Goal
-  const addGoalMatch = text.match(/^(?:add(?: a)? goal|new goal|ඉලක්කයක් දාන්න)\s*[:\-]?\s*(.+)/i);
+  const addGoalMatch = text.match(/^(?:add(?: a)? goal|new goal|ඉලක්කයක් දාන්න|ඇඩ් ගෝල්)\s*[:\-]?\s*(.+)/i);
   if (addGoalMatch) {
     return { type: "add_goal", title: addGoalMatch[1].trim() };
   }
 
   // 13. Journal entry
-  const jourMatch = text.match(/^(?:write in journal|add journal|journal entry|journal|dear diary|ඩයරියේ ලියන්න)\s*[:\-]?\s*(.+)/i);
+  const jourMatch = text.match(/^(?:write in journal|add journal|journal entry|journal|dear diary|ඩයරියේ ලියන්න|ජර්නල්)\s*[:\-]?\s*(.+)/i);
   if (jourMatch) {
     return { type: "add_journal", text: jourMatch[1].trim() };
   }
 
-  // 14. Log Mood ("log mood happy", "set mood stressed", "mood tired", broken English "i tired" / Singlish "mt mahansi")
+  // 14. Log Mood (explicit English + natural spoken Sinhala emotions!)
   const moodMatch = text.match(/^(?:log mood|set mood|my mood is|mood)\s+(.+)/i);
   if (moodMatch) {
     return { type: "set_mood", mood: normalizeMood(moodMatch[1]) };
   }
+  if (/^(?:මට|අද මට)?\s*(?:හරිම|ගොඩක්)?\s*(?:මහන්සියි|මහන්සි|නිදිමතයි|දුකයි|සතුටුයි|තරහයි|පීඩන)/.test(text)) {
+    return { type: "set_mood", mood: normalizeMood(text) };
+  }
 
-  // 15. Open / Navigate Page ("open money", "go to habits", "කැලැන්ඩරය අරින්න")
+  // 15. Open / Navigate Page (English + Sinhala + Sinhala-phonetic English like "ඕපන් මනී", "මුදල් පෙන්නන්න")
   const navMatch = text.match(/^(?:open|go to|show|switch to|view)\s+(?:my\s+)?([a-z]+)/i);
   if (navMatch) {
     const page = VALID_PAGES[navMatch[1].toLowerCase()];
     if (page) return { type: "navigate", page };
   }
   for (const [kw, page] of Object.entries(VALID_PAGES)) {
-    if (kw.charCodeAt(0) > 127 && text.includes(kw) && /(අරින්න|පෙන්නන්න|යන්න|බලන්න)/.test(text)) {
+    if (kw.charCodeAt(0) > 127 && text.includes(kw) && /(අරින්න|පෙන්නන්න|යන්න|බලන්න|ඕපන්|ගෝ ටු|පිටුව)/.test(text)) {
       return { type: "navigate", page };
     }
   }

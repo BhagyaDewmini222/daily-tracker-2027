@@ -161,7 +161,7 @@ export function buildLukaAiSystemPrompt(state, ui, now = new Date(), userLang = 
     "LANGUAGE RULE (CRITICAL):",
     userLang === "si"
       ? "- The user spoke/wrote in SINHALA or Singlish (including informal SMS Singlish)! Reply in natural, warm, cute Sri Lankan SINHALA Unicode script (සිංහල)! Example tone: 'අනේ ඔයා නම් සුපිරි! ටිකක් විවේක අරන් වතුර වීදුරුවක් බොන්න — ලූකා හැමවෙලේම ඔයා ළඟ ඉන්නවා! 💜🐾'"
-      : "- The user spoke/wrote in ENGLISH (standard or broken English)! Reply in natural, witty, warm modern spoken ENGLISH!",
+      : "- The user spoke/wrote in ENGLISH (standard, broken English, OR English words phonetically spelled in Sinhala script by the phone mic like 'හව් ආ යූ' or 'ඕපන් මනී')! Decode their true spoken English meaning and reply in natural, witty, warm modern spoken ENGLISH!",
     "- Keep `reply` strictly 1 to 2 short, punchy sentences (max 220 characters). Never write essays or bullet lists.",
     "",
     "APP CONTROL ACTIONS (RETURN STRICT JSON ONLY):",
@@ -410,9 +410,10 @@ export async function askLukaSmart(question, state, ui, opts = {}) {
     { role: "user", content: promptInput },
   ];
 
-  // Prioritize Gemma 3 for natural Sinhala/Singlish fluency, and Qwen 4 35B-A3B for English/Agentic commands!
+  // Prioritize Gemma 3 whenever text is Sinhala, Singlish, OR contains Sinhala Unicode (including phonetic English in Sinhala script!),
+  // and Qwen 4 35B-A3B for pure Latin English/Agentic commands!
   const models =
-    lang === "si"
+    lang === "si" || langProfile.hasSinhalaScript
       ? [
           APK_AI_CONFIG.sinhalaModel || "google/gemma-3-12b-it",
           APK_AI_CONFIG.model || "qwen/qwen4-35b-a3b",

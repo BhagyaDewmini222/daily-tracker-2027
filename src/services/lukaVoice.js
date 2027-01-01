@@ -20,6 +20,14 @@ const AUTO_LAST_LANG_KEY = "my2027_apk_luka_last_lang_v1";
 
 const SINHALA_UNICODE_RE = /[\u0D80-\u0DFF]/;
 
+// Detects pure English sentences phonetically transcribed into Sinhala letters by Android's si-LK recognizer
+// (e.g. "හෙලෝ ලූකා හව් ආ යූ", "ඕපන් මනී", "ඇඩ් වෝටර්", "ඇඩ් ටාස්ක්")
+const ENGLISH_IN_SINHALA_WORDS_RE =
+  /(හෙලෝ|හායි|හව්|ආ යූ|ගුඩ් මෝනින්|ගුඩ් නයිට්|තැන්ක් යූ|ප්ලීස්|ඕපන්|ඇඩ්|වෝටර්|ටාස්ක්|මනී|රිමයින්ඩර්|හැබිට්|ගෝල්|ජර්නල්|මූඩ්|ප්‍රොෆයිල්|කැලැන්ඩර්|ප්‍රොග්‍රස්|ස්පෙන්ට්|කම්ප්ලීට්|ෆිනිෂ්|අන්ඩූ|වෙදර්|ස්ලීප්|වේක්|ෆෝකස්|අයි ඇම්|අයිම්|ටයර්ඩ්|හැපි|සෑඩ්|ස්ට්‍රෙස්ඩ්|ටුඩේ|ටුමෝරෝ|වට්ස්|කැන් යූ|ටෙල් මී|ෂෝ මී|ගෝ ටු|ඉන්ග්ලිෂ්|ලූකා)/g;
+
+const REAL_SINHALA_GRAMMAR_RE =
+  /(මට|මම|ඔයා|කොහොමද|මොකද|වතුර|වැඩක්|වැඩේ|දාන්න|කරන්න|කළා|බිව්වා|වියදම්|වියදම|රුපියල්|සල්ලි|මුදල්|මතක්|විනාඩි|මහන්සි|දුක|සතුට|නිදිමත|නිදාගන්න|ඇහැරෙන්න|කාලගුණ|අරින්න|පෙන්නන්න|යන්න|බලන්න|පුරුදු|ඉලක්ක|ඩයරි|ආදායම|ගෙව්වා|ලැබුණා|ආපසු|අද|හෙට|ඊයේ|නැහැ|නෑ|හරි|ඔව්|එපා|පුළුවන්|බැහැ|ගොඩක්|ටිකක්|පොඩි|ලොකු|අනේ|අම්මෝ|ස්තූතියි|ආයුබෝවන්|සුභ|ලස්සන|හොඳ|කම්මැලි|බඩගිනි)/;
+
 // Covers standard Singlish, w/v & t/th spelling variants, and SMS/chat vowel-dropped Sri Lankan Singlish!
 const SINGLISH_STRONG_RE =
   /\b(kohomada|khmada|kohomd|khmd|mokada|mokakda|mokkd|mkd|wathura|watura|wathur|karanna|krnna|karamu|krmu|karanawa|krnw|karanne|krnne|oyata|oyt|oyage|oyg|mahansi|mahansii|nidimatha|nidimathai|nidaganna|kammali|kammeli|badagini|badaginii|salli|viyadam|wiyadam|viyadama|wiyadama|adayam|mathak|matak|puluwan|plwn|pulwn|thiyenawa|thiyenwa|tiyenawa|tynw|naha|nahe|nehe|nane|ayubo|ayubowan|sthuthi|bohoma|lassana|lassanai|hondai|hodai|hodatama|amarui|amaru|machan|mchn|machn|mcn|ayyo|aiyo|aiyoo|ayiyoo|elakiri|supiri|patta|sirawata|pissuda|pissu|dukai|sathutui|satutui|tharaha|taraha|bayai|ikmanata|ikmnt|hamadama|kalagunaya|ingrisi|kiyanna|kynna|balanna|blnna|denna|dnna|danna|ganna|gnna|yanna|ynna|enna|enwa|innawa|inwa|karala|krla|ekathu|witharai|witarai|thamai|tamai|newei|nemei|mokuth|mukuth|hariyata|hondata|lassanata)\b/i;
@@ -32,15 +40,35 @@ const BROKEN_ENGLISH_HINT_RE =
 
 /**
  * Rich multi-style language profiler:
- * Recognizes Sinhala Unicode, standard Singlish, phonetic/SMS Singlish (`khmd`, `mkd`, `watura`, `wiyadam`, `mt`, `bn`),
+ * Recognizes Sinhala Unicode, English phonetically transcribed into Sinhala script by si-LK mic,
+ * standard Singlish, phonetic/SMS Singlish (`khmd`, `mkd`, `watura`, `wiyadam`, `mt`, `bn`),
  * broken English, and standard English without false positives on ordinary English words.
  */
 export function detectLanguageProfile(text) {
   const s = String(text || "").trim();
-  if (!s) return { lang: "en", style: "english", isSinglish: false, isBrokenEnglish: false };
+  if (!s) return { lang: "en", style: "english", isSinglish: false, isBrokenEnglish: false, hasSinhalaScript: false };
 
   if (SINHALA_UNICODE_RE.test(s)) {
-    return { lang: "si", style: "sinhala", isSinglish: false, isBrokenEnglish: false };
+    const hasRealSinhala = REAL_SINHALA_GRAMMAR_RE.test(s);
+    const enInSiHits = (s.match(ENGLISH_IN_SINHALA_WORDS_RE) || []).length;
+    const words = s.split(/\s+/).filter(Boolean).length;
+    // If Android's si-LK mic transcribed pure English into Sinhala letters (zero Sinhala grammar words, >=2 English phonetic hits or all words English phonetic)
+    if (!hasRealSinhala && enInSiHits >= 1 && (enInSiHits >= 2 || words <= 2)) {
+      return {
+        lang: "en",
+        style: "english_in_sinhala_script",
+        isSinglish: false,
+        isBrokenEnglish: false,
+        hasSinhalaScript: true,
+      };
+    }
+    return {
+      lang: "si",
+      style: "sinhala",
+      isSinglish: false,
+      isBrokenEnglish: false,
+      hasSinhalaScript: true,
+    };
   }
 
   const strongMatches = s.match(new RegExp(SINGLISH_STRONG_RE.source, "gi")) || [];
@@ -51,7 +79,7 @@ export function detectLanguageProfile(text) {
   // Even 1 strong Singlish/SMS token (e.g. "khmd luka", "watura", "wiyadam 500") or 2+ mixed tokens -> Singlish ("si")!
   const singlishScore = strongMatches.length * 2 + softMatches.length;
   if (singlishScore >= 2 || (softMatches.length === 1 && wordCount <= 3)) {
-    return { lang: "si", style: "singlish", isSinglish: true, isBrokenEnglish: broken };
+    return { lang: "si", style: "singlish", isSinglish: true, isBrokenEnglish: broken, hasSinhalaScript: false };
   }
 
   return {
@@ -59,7 +87,36 @@ export function detectLanguageProfile(text) {
     style: broken ? "broken_english" : "english",
     isSinglish: false,
     isBrokenEnglish: broken,
+    hasSinhalaScript: false,
   };
+}
+
+/**
+ * Evaluates all Android speech hypotheses (`matches[0..4]`) and picks the clearest
+ * Sinhala or English command/sentence rather than blindly trusting `matches[0]`.
+ */
+export function pickBestTranscriptCandidate(matches = [], commandMatcher = null) {
+  const list = (Array.isArray(matches) ? matches : [])
+    .map((m) => String(m || "").trim())
+    .filter(Boolean);
+  if (!list.length) return "";
+  if (list.length === 1) return list[0];
+
+  let best = list[0];
+  let bestScore = -1;
+  for (let i = 0; i < list.length; i++) {
+    const text = list[i];
+    let score = Math.max(0, 6 - i); // slight natural preference for top acoustic rank
+    if (commandMatcher && commandMatcher(text)) score += 12;
+    if (REAL_SINHALA_GRAMMAR_RE.test(text)) score += 5;
+    if (/\d+/.test(text)) score += 2;
+    if (text.length >= 4) score += 1;
+    if (score > bestScore) {
+      bestScore = score;
+      best = text;
+    }
+  }
+  return best;
 }
 
 /**
@@ -126,22 +183,13 @@ export function setVoiceInputLang(lang) {
 }
 
 /**
- * Automatically selects the smartest background recognition locale with ZERO manual switcher:
- * - If the user was just speaking/typing Sinhala script, listens in `si-LK`.
- * - Otherwise uses `en-US` (which understands English, Broken English, and phonetic Singlish!).
+ * Automatically selects the bilingual primary recognition locale:
+ * Uses `si-LK` primary (paired with `EXTRA_ADDITIONAL_LANGUAGES = ["en-US", "si-LK", "en-LK"]`
+ * and Android 14+ live language switching) because Google's Sri Lankan recognizer handles
+ * BOTH Sinhala (`සිංහල`) AND English commands, whereas `en-US` alone cannot hear Sinhala!
  */
 export function getAutoVoiceLocale() {
-  try {
-    if (typeof localStorage !== "undefined") {
-      if (localStorage.getItem(AUTO_LAST_LANG_KEY) === "si") return "si-LK";
-    }
-    if (typeof navigator !== "undefined" && /^si\b/i.test(navigator.language || "")) {
-      return "si-LK";
-    }
-  } catch {
-    // ignore
-  }
-  return "en-US";
+  return "si-LK";
 }
 
 /**
@@ -176,6 +224,15 @@ export function playCuteCatChirp() {
 
 export async function getMicPermissionStatus(win = typeof window !== "undefined" ? window : null) {
   if (!isNativeAndroidApk(win)) return "unsupported";
+  const LukaSR = win?.Capacitor?.Plugins?.LukaSpeech;
+  if (LukaSR && typeof LukaSR.checkPermissions === "function") {
+    try {
+      const res = await LukaSR.checkPermissions();
+      return res?.microphone || "prompt";
+    } catch {
+      // fall through
+    }
+  }
   const SR = win?.Capacitor?.Plugins?.SpeechRecognition;
   if (!SR) return "unsupported";
   try {
@@ -188,6 +245,15 @@ export async function getMicPermissionStatus(win = typeof window !== "undefined"
 
 export async function requestMicPermission(win = typeof window !== "undefined" ? window : null) {
   if (!isNativeAndroidApk(win)) return "unsupported";
+  const LukaSR = win?.Capacitor?.Plugins?.LukaSpeech;
+  if (LukaSR && typeof LukaSR.requestPermissions === "function") {
+    try {
+      const res = await LukaSR.requestPermissions();
+      return res?.microphone || "denied";
+    } catch {
+      // fall through
+    }
+  }
   const SR = win?.Capacitor?.Plugins?.SpeechRecognition;
   if (!SR) return "unsupported";
   try {
@@ -300,6 +366,11 @@ export async function stopLukaCatVoice(win = typeof window !== "undefined" ? win
 
 export async function stopLukaVoiceListening(win = typeof window !== "undefined" ? window : null) {
   try {
+    await win?.Capacitor?.Plugins?.LukaSpeech?.stop?.();
+  } catch {
+    // ignore
+  }
+  try {
     await win?.Capacitor?.Plugins?.SpeechRecognition?.stop?.();
   } catch {
     // ignore
@@ -308,21 +379,102 @@ export async function stopLukaVoiceListening(win = typeof window !== "undefined"
 
 /**
  * Listens SILENTLY IN THE BACKGROUND inside the Android APK (`popup: false`) —
- * ZERO ugly Google listening popup window! Luka's own animated ears & soundwaves react live.
+ * Uses our custom native `LukaSpeech` bilingual plugin FIRST (simultaneous `si-LK` + `en-US`
+ * + Android 14+ live language switching + real-time partial transcripts & voice RMS level!),
+ * falling back cleanly to `@capacitor-community/speech-recognition` (`popup: false`) if needed.
  */
 export async function listenLukaVoiceCommand({
   lang,
   onSpeechStart,
   onSpeechEnd,
+  onPartial,
+  onVoiceLevel,
+  commandMatcher,
   win = typeof window !== "undefined" ? window : null,
 } = {}) {
   if (!isNativeAndroidApk(win)) {
     return { ok: false, error: "Voice commands are available in the Android APK." };
   }
 
-  const language = lang || getAutoVoiceLocale();
-  const SR = win?.Capacitor?.Plugins?.SpeechRecognition;
+  const primaryLanguage = lang || getAutoVoiceLocale();
 
+  // 1. Preferred: Custom Native Bilingual `LukaSpeech` Plugin (simultaneous Sinhala + English, zero popup!)
+  const LukaSR = win?.Capacitor?.Plugins?.LukaSpeech;
+  if (LukaSR && typeof LukaSR.startBilingual === "function") {
+    const handles = [];
+    try {
+      const avail = await LukaSR.available?.();
+      if (avail && avail.available === false) {
+        return { ok: false, error: "Speech recognition service not available on this phone." };
+      }
+      let perm = await LukaSR.checkPermissions();
+      if (perm?.microphone !== "granted") {
+        perm = await LukaSR.requestPermissions();
+      }
+      if (perm?.microphone !== "granted") {
+        return { ok: false, error: "Microphone permission is needed for Luka voice commands." };
+      }
+
+      await stopLukaCatVoice(win);
+
+      if (typeof LukaSR.addListener === "function") {
+        try {
+          handles.push(
+            await LukaSR.addListener("listeningState", (ev) => {
+              if (ev?.status === "started") onSpeechStart?.();
+              else if (ev?.status === "stopped") onSpeechEnd?.();
+            })
+          );
+          if (onPartial) {
+            handles.push(
+              await LukaSR.addListener("lukaPartial", (ev) => {
+                if (ev?.text) onPartial(String(ev.text));
+              })
+            );
+          }
+          if (onVoiceLevel) {
+            handles.push(
+              await LukaSR.addListener("lukaVoiceLevel", (ev) => {
+                if (typeof ev?.rms === "number") onVoiceLevel(ev.rms);
+              })
+            );
+          }
+        } catch {
+          // ignore optional listeners
+        }
+      }
+
+      const result = await LukaSR.startBilingual({
+        primaryLanguage,
+        fallbackLanguage: primaryLanguage === "si-LK" ? "en-US" : "si-LK",
+      });
+      const matches = Array.isArray(result?.matches) ? result.matches : [];
+      const transcript = pickBestTranscriptCandidate(matches, commandMatcher);
+      if (!transcript) {
+        return { ok: false, error: "Luka didn't catch that — tap 🎤 and speak again!" };
+      }
+      return {
+        ok: true,
+        transcript,
+        matches,
+        language: result?.detectedLanguage || result?.language || primaryLanguage,
+      };
+    } catch (err) {
+      return { ok: false, error: err?.message || "Voice listening stopped." };
+    } finally {
+      for (const h of handles) {
+        try {
+          await h?.remove?.();
+        } catch {
+          // ignore
+        }
+      }
+      onSpeechEnd?.();
+    }
+  }
+
+  // 2. Fallback: `@capacitor-community/speech-recognition` in background mode (`popup: false`)
+  const SR = win?.Capacitor?.Plugins?.SpeechRecognition;
   if (SR && typeof SR.start === "function") {
     let stateHandle = null;
     try {
@@ -353,17 +505,17 @@ export async function listenLukaVoiceCommand({
 
       // popup: false -> runs invisibly in background with ZERO Google popup modal!
       const result = await SR.start({
-        language,
+        language: primaryLanguage,
         maxResults: 5,
         partialResults: false,
         popup: false,
       });
       const matches = Array.isArray(result?.matches) ? result.matches : [];
-      const transcript = String(matches[0] || "").trim();
+      const transcript = pickBestTranscriptCandidate(matches, commandMatcher);
       if (!transcript) {
         return { ok: false, error: "Luka didn't catch that — tap 🎤 and speak again!" };
       }
-      return { ok: true, transcript, matches, language };
+      return { ok: true, transcript, matches, language: primaryLanguage };
     } catch (err) {
       return { ok: false, error: err?.message || "Voice listening stopped." };
     } finally {
@@ -376,7 +528,7 @@ export async function listenLukaVoiceCommand({
     }
   }
 
-  // Fallback to Web Speech API inside WebView if plugin missing
+  // 3. Fallback to Web Speech API inside WebView if plugin missing
   const WebSR = win?.SpeechRecognition || win?.webkitSpeechRecognition;
   if (!WebSR) {
     return { ok: false, error: "Voice recognition is unavailable on this device." };
@@ -385,14 +537,14 @@ export async function listenLukaVoiceCommand({
   return new Promise((resolve) => {
     try {
       const rec = new WebSR();
-      rec.lang = language;
+      rec.lang = primaryLanguage;
       rec.interimResults = false;
       rec.maxAlternatives = 3;
       rec.onstart = () => onSpeechStart?.();
       rec.onend = () => onSpeechEnd?.();
       rec.onresult = (e) => {
         const transcript = String(e.results?.[0]?.[0]?.transcript || "").trim();
-        resolve(transcript ? { ok: true, transcript, language } : { ok: false, error: "Didn't catch that." });
+        resolve(transcript ? { ok: true, transcript, language: primaryLanguage } : { ok: false, error: "Didn't catch that." });
       };
       rec.onerror = () => resolve({ ok: false, error: "Could not hear voice clearly." });
       rec.start();
