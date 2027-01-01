@@ -18,7 +18,16 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
+import java.io.BufferedReader;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
  * Self-Healing Native Android Background Speech Recognizer for Luka.
@@ -42,6 +51,7 @@ import java.util.ArrayList;
 public class LukaSpeechPlugin extends Plugin {
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private final ExecutorService httpPool = Executors.newCachedThreadPool();
     private SpeechRecognizer recognizer;
     private PluginCall activeCall;
     private boolean isListening = false;
@@ -50,6 +60,74 @@ public class LukaSpeechPlugin extends Plugin {
     private String fallbackLocale = "en-US";
     private String activeLocale = "si-LK";
     private String lastPartialText = "";
+
+    /**
+     * Direct Native Android HTTPS JSON POST for Luka's NVIDIA NIM AI Brain.
+     * - 100% immune to WebView CORS blocks and CapacitorHttp JSValue serialization quirks!
+     * - Sends exact UTF-8 JSON bytes on a background thread and returns `{ status, body }`.
+     */
+    @PluginMethod
+    public void postJson(PluginCall call) {
+        final String urlStr = call.getString("url", "");
+        final String apiKey = call.getString("apiKey", "");
+        final String bodyJson = call.getString("bodyJson", "");
+        final int timeoutMs = call.getInt("timeoutMs", 25000);
+
+        if (urlStr == null || !urlStr.startsWith("https://")) {
+            call.reject("Invalid HTTPS URL");
+            return;
+        }
+
+        httpPool.execute(() -> {
+            HttpURLConnection conn = null;
+            try {
+                URL url = new URL(urlStr);
+                conn = (HttpURLConnection) url.openConnection();
+                conn.setRequestMethod("POST");
+                conn.setConnectTimeout(timeoutMs);
+                conn.setReadTimeout(timeoutMs);
+                conn.setDoInput(true);
+                conn.setDoOutput(true);
+                conn.setUseCaches(false);
+                conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
+                conn.setRequestProperty("Accept", "application/json");
+                if (apiKey != null && !apiKey.isEmpty()) {
+                    conn.setRequestProperty("Authorization", "Bearer " + apiKey);
+                }
+
+                byte[] payload = (bodyJson != null ? bodyJson : "{}").getBytes(StandardCharsets.UTF_8);
+                conn.setFixedLengthStreamingMode(payload.length);
+                try (OutputStream os = conn.getOutputStream()) {
+                    os.write(payload);
+                    os.flush();
+                }
+
+                int status = conn.getResponseCode();
+                InputStream stream = (status >= 200 && status < 400) ? conn.getInputStream() : conn.getErrorStream();
+                StringBuilder sb = new StringBuilder();
+                if (stream != null) {
+                    try (BufferedReader br = new BufferedReader(new InputStreamReader(stream, StandardCharsets.UTF_8))) {
+                        String line;
+                        while ((line = br.readLine()) != null) {
+                            sb.append(line);
+                        }
+                    }
+                }
+
+                JSObject res = new JSObject();
+                res.put("status", status);
+                res.put("body", sb.toString());
+                call.resolve(res);
+            } catch (Exception ex) {
+                String msg = ex.getClass().getSimpleName() + ": " + (ex.getMessage() != null ? ex.getMessage() : "network error");
+                call.reject(msg);
+            } finally {
+                if (conn != null) {
+                    conn.disconnect();
+                }
+            }
+        });
+    }
 
     @PluginMethod
     public void available(PluginCall call) {
@@ -384,6 +462,7 @@ public class LukaSpeechPlugin extends Plugin {
     @Override
     protected void handleOnDestroy() {
         destroyRecognizer();
+        httpPool.shutdownNow();
         super.handleOnDestroy();
     }
 }

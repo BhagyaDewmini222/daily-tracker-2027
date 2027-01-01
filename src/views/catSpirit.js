@@ -1660,6 +1660,7 @@ export class BlackCatSpirit {
     this.pushChatMessage("user", heard.transcript);
     this.pushChatMessage("luka", res.reply, {
       poweredBy: res.poweredBy,
+      aiDiagnostic: res.aiDiagnostic || "",
       actions: res.actionsExecuted || (res.actionExecuted ? [res.actionExecuted] : []),
       englishTip: res.englishTip || null,
     });
@@ -2155,7 +2156,9 @@ export class BlackCatSpirit {
                                   ? `<span class="xs text-ok" style="font-weight:700">✓ ${esc(m.actions.map((a) => a.replace(/_/g, " ")).join(" · "))}</span>`
                                   : m.poweredBy === "nvidia-ai"
                                     ? `<span class="xs text-ok" style="font-weight:700">AI</span>`
-                                    : ""
+                                    : m.aiDiagnostic
+                                      ? `<span class="xs text-warn" style="font-weight:700" title="${esc(m.aiDiagnostic)}">Local</span>`
+                                      : ""
                               }
                               ${
                                 isApk
@@ -2167,6 +2170,11 @@ export class BlackCatSpirit {
                         : ""
                     }
                     <div class="xs luka-msg-body">${renderChatMarkdown(m.text)}</div>
+                    ${
+                      m.role === "luka" && m.aiDiagnostic
+                        ? `<div class="xs text-warn" style="margin-top:4px;opacity:0.9">⚠ ${esc(m.aiDiagnostic)}</div>`
+                        : ""
+                    }
                   </div>`
                 )
                 .join("")
@@ -2334,6 +2342,7 @@ export class BlackCatSpirit {
         this.setThinkingMotion(false);
         this.pushChatMessage("luka", this.chatReply?.reply, {
           poweredBy: this.chatReply?.poweredBy,
+          aiDiagnostic: this.chatReply?.aiDiagnostic || "",
           actions: this.chatReply?.actionsExecuted || (this.chatReply?.actionExecuted ? [this.chatReply.actionExecuted] : []),
           englishTip: this.chatReply?.englishTip || null,
         });

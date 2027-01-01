@@ -348,6 +348,35 @@ export function askLukaBrain(question, state, ui, now = new Date()) {
     };
   }
 
+  if (/^(hi|hey|hello|heyy|yo|sup|good morning|good afternoon|good evening|good night|gm|gn)\b/.test(q)) {
+    return {
+      reply: "Heyy bestie! 🐾 Luka is awake, purring, and ready to chat or run your whole day — what's on your mind? ✨",
+      decision: null,
+    };
+  }
+
+  if (/(how are you|are you good|are you okay|how r u|how's it going|you good|doing good)/.test(q)) {
+    return {
+      reply: "Meow! I'm feeling 10/10 witchy and dramatic today — how are YOU really doing, queen? 💜🐾",
+      decision: null,
+    };
+  }
+
+  if (/(what can you do|who are you|help me|your features|what do you do)/.test(q)) {
+    return {
+      reply:
+        "I'm Luka, your black-cat AI companion! Chat with me about anything (study, advice, Spoken English, jokes) OR tell me to build/edit your timetable, add tasks, habits, goals, LKR expenses, reminders, mood, or open any screen! 🐾✨",
+      decision: null,
+    };
+  }
+
+  if (/(thank you|thanks|thx|love you|good cat|good boy|cute)/.test(q)) {
+    return {
+      reply: "Prrrrrr… stop, you're making my whiskers blush! Always got your back, queen! 💜🐾",
+      decision: null,
+    };
+  }
+
   if (/(sad|stress|tired|anxious|cry|burnout|overwhelm|hard|give up|quit|lonely|scared|fail|depress)/.test(q)) {
     return {
       reply: "Hey, breathe in 4s and out 6s with Luka — you are NOT alone. Take one tiny step, never give up! 💜",

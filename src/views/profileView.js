@@ -262,7 +262,7 @@ export function renderProfileView(container, store) {
               <span class="card-icon-badge">${icon("Sparkle", 17)}</span>
               <div>
                 <h2 class="card-title">Luka Hidden AI Assistant (Android App Only)</h2>
-                <p class="card-sub">Powered by Qwen 4 35B + Gemma 3 (English &amp; සිංහල) · Voice Commands · Cute Cat Voice · 5m Beast Timer</p>
+                <p class="card-sub">Powered by Nemotron 3 Ultra 550B + Qwen 4 (English &amp; සිංහල) · Full App Control · Chipmunk Voice · 5m Beast Timer</p>
               </div>
             </div>
             <span class="badge ${isLukaNvidiaAiReady() ? "badge-ok" : ""}">
@@ -492,7 +492,7 @@ export function renderProfileView(container, store) {
       out.textContent =
         res.poweredBy === "nvidia-ai"
           ? `✓ NVIDIA AI (${res.model}): ${res.reply}`
-          : `Local Brain fallback: ${res.reply}`;
+          : `Local Brain fallback${res.aiDiagnostic ? ` (${res.aiDiagnostic})` : ""}: ${res.reply}`;
     }
   });
 

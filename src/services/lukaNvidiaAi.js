@@ -390,13 +390,41 @@ async function callNvidiaApi({
     return "";
   };
 
-  const CapHttp = win?.Capacitor?.Plugins?.CapacitorHttp;
-  if (CapHttp && typeof CapHttp.post === "function") {
+  const errors = [];
+
+  // Transport 1 (Primary in APK): Direct Native Android HttpsURLConnection (`LukaSpeech.postJson`)
+  // 100% immune to WebView CORS and CapacitorHttp JSValue serialization issues!
+  const LukaNative = win?.Capacitor?.Plugins?.LukaSpeech;
+  if (LukaNative && typeof LukaNative.postJson === "function") {
     try {
-      const res = await CapHttp.post({
+      const res = await LukaNative.postJson({
         url: NVIDIA_CHAT_URL,
+        apiKey,
+        bodyJson: JSON.stringify(body),
+        timeoutMs,
+      });
+      if (res.status >= 200 && res.status < 300) {
+        const payload = typeof res.body === "string" ? JSON.parse(res.body) : res.body;
+        const text = extractContent(payload);
+        if (text) return text;
+        errors.push("NativeHTTP empty content");
+      } else {
+        errors.push(`NativeHTTP ${res.status}`);
+      }
+    } catch (err) {
+      errors.push(`NativeHTTP ${err?.message || "err"}`);
+    }
+  }
+
+  // Transport 2: Direct `Capacitor.nativePromise('CapacitorHttp', 'request', ...)`
+  if (win?.Capacitor && typeof win.Capacitor.nativePromise === "function") {
+    try {
+      const res = await win.Capacitor.nativePromise("CapacitorHttp", "request", {
+        url: NVIDIA_CHAT_URL,
+        method: "POST",
         headers,
         data: body,
+        dataType: "json",
         connectTimeout: timeoutMs,
         readTimeout: timeoutMs,
       });
@@ -404,33 +432,67 @@ async function callNvidiaApi({
         const payload = typeof res.data === "string" ? JSON.parse(res.data) : res.data;
         const text = extractContent(payload);
         if (text) return text;
+        errors.push("CapNative empty content");
+      } else {
+        errors.push(`CapNative HTTP ${res.status}`);
       }
-      if (!fetchFn) {
-        throw new Error(`NVIDIA HTTP ${res.status}`);
-      }
-    } catch (capErr) {
-      if (!fetchFn) throw capErr;
+    } catch (err) {
+      errors.push(`CapNative ${err?.message || "err"}`);
     }
   }
 
-  if (!fetchFn) throw new Error("No HTTP client available");
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    const res = await fetchFn(NVIDIA_CHAT_URL, {
-      method: "POST",
-      headers,
-      body: JSON.stringify(body),
-      signal: controller.signal,
-    });
-    if (!res.ok) throw new Error(`NVIDIA HTTP ${res.status}`);
-    const payload = await res.json();
-    const text = extractContent(payload);
-    if (!text) throw new Error("Empty NVIDIA reply");
-    return text;
-  } finally {
-    clearTimeout(timer);
+  // Transport 3: `Capacitor.Plugins.CapacitorHttp.post(...)`
+  const CapHttp = win?.Capacitor?.Plugins?.CapacitorHttp;
+  if (CapHttp && typeof CapHttp.post === "function") {
+    try {
+      const res = await CapHttp.post({
+        url: NVIDIA_CHAT_URL,
+        headers,
+        data: body,
+        dataType: "json",
+        connectTimeout: timeoutMs,
+        readTimeout: timeoutMs,
+      });
+      if (res.status >= 200 && res.status < 300) {
+        const payload = typeof res.data === "string" ? JSON.parse(res.data) : res.data;
+        const text = extractContent(payload);
+        if (text) return text;
+        errors.push("CapHttp empty content");
+      } else {
+        errors.push(`CapHttp HTTP ${res.status}`);
+      }
+    } catch (err) {
+      errors.push(`CapHttp ${err?.message || "err"}`);
+    }
   }
+
+  // Transport 4: Standard fetch (works in Node tests & CORS-enabled environments)
+  if (fetchFn) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const res = await fetchFn(NVIDIA_CHAT_URL, {
+        method: "POST",
+        headers,
+        body: JSON.stringify(body),
+        signal: controller.signal,
+      });
+      if (res.ok) {
+        const payload = await res.json();
+        const text = extractContent(payload);
+        if (text) return text;
+        errors.push("Fetch empty content");
+      } else {
+        errors.push(`Fetch HTTP ${res.status}`);
+      }
+    } catch (err) {
+      errors.push(`Fetch ${err?.message || "err"}`);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  throw new Error(errors.join(" | ") || "NVIDIA request failed");
 }
 
 /**
@@ -457,7 +519,7 @@ export async function askLukaSmart(question, state, ui, opts = {}) {
   const coachProfile = getEnglishCoachProfile();
   const coachWanted = coachProfile.enabled || isEnglishCoachingRequest(qText);
 
-  const runOfflineOrLocal = () => {
+  const runOfflineOrLocal = (aiDiagnostic = "") => {
     if (localCmd && store) {
       const exec = executeLukaAgentAction(localCmd, store, spiritCtrl);
       if (exec.executed) {
@@ -472,6 +534,7 @@ export async function askLukaSmart(question, state, ui, opts = {}) {
           lang,
           langStyle: langProfile.style,
           poweredBy: "local",
+          aiDiagnostic,
         };
       }
     }
@@ -487,6 +550,7 @@ export async function askLukaSmart(question, state, ui, opts = {}) {
           lang,
           langStyle: langProfile.style,
           poweredBy: "local",
+          aiDiagnostic,
         };
       }
     }
@@ -499,14 +563,20 @@ export async function askLukaSmart(question, state, ui, opts = {}) {
       lang,
       langStyle: langProfile.style,
       poweredBy: "local",
+      aiDiagnostic,
     };
   };
 
   if (!isLukaNvidiaAiReady(win)) {
-    return runOfflineOrLocal();
+    const reason = !isNativeAndroidApk(win)
+      ? "Web mode"
+      : !isApkNvidiaAiEnabled()
+        ? "AI toggled off in Settings"
+        : "No AI key (install MY-2027-WitchCat-AI.apk or paste key in Settings)";
+    return runOfflineOrLocal(reason);
   }
   if (typeof navigator !== "undefined" && navigator.onLine === false) {
-    return runOfflineOrLocal();
+    return runOfflineOrLocal("Offline (no internet)");
   }
 
   const apiKey = getSavedApkNvidiaKey();
@@ -536,6 +606,7 @@ export async function askLukaSmart(question, state, ui, opts = {}) {
         ];
   const models = [...new Set(rawModels.filter(Boolean))];
 
+  let lastErr = "";
   for (const model of models) {
     try {
       const raw = await callNvidiaApi({
@@ -546,7 +617,10 @@ export async function askLukaSmart(question, state, ui, opts = {}) {
         fetchFn: opts.fetchFn,
       });
       const parsed = parseLukaAiJsonResponse(raw);
-      if (!parsed || !parsed.reply) continue;
+      if (!parsed || !parsed.reply) {
+        lastErr = `${model}: empty parse`;
+        continue;
+      }
 
       // Execute ALL AI-decided app actions in sequence (or fallback local command if AI returned empty actions!)
       const actionsToRun =
@@ -595,12 +669,12 @@ export async function askLukaSmart(question, state, ui, opts = {}) {
         poweredBy: "nvidia-ai",
         model,
       };
-    } catch {
-      // Try next flagship model in cascade
+    } catch (err) {
+      lastErr = `${model}: ${err?.message || "failed"}`;
     }
   }
 
-  return runOfflineOrLocal();
+  return runOfflineOrLocal(lastErr || "AI unavailable");
 }
 
 /**

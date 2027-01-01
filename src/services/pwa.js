@@ -75,20 +75,38 @@ export class PwaManager {
     });
 
     // CRITICAL FOR ANDROID APK: All files are already bundled locally inside the APK!
-    // Never register sw.js in the APK — and actively clear any stale SW/caches from older APK installs
-    // so every APK update immediately loads fresh JS and the injected NVIDIA_API_KEY!
+    // Never register sw.js in the APK — and if an older APK's Service Worker is currently controlling
+    // this WebView, unregister it, wipe all stale caches, and do a 1-time clean reload so fresh APK JS & key load immediately!
     if (isNativeAndroidApk()) {
+      const hadController = Boolean("serviceWorker" in navigator && navigator.serviceWorker.controller);
+      const tasks = [];
       if ("serviceWorker" in navigator) {
-        navigator.serviceWorker
-          .getRegistrations()
-          .then((regs) => regs.forEach((r) => r.unregister().catch(() => {})))
-          .catch(() => {});
+        tasks.push(
+          navigator.serviceWorker
+            .getRegistrations()
+            .then((regs) => Promise.all(regs.map((r) => r.unregister().catch(() => {}))))
+            .catch(() => {})
+        );
       }
       if (typeof caches !== "undefined" && caches.keys) {
-        caches
-          .keys()
-          .then((keys) => keys.forEach((k) => caches.delete(k).catch(() => {})))
-          .catch(() => {});
+        tasks.push(
+          caches
+            .keys()
+            .then((keys) => Promise.all(keys.map((k) => caches.delete(k).catch(() => {}))))
+            .catch(() => {})
+        );
+      }
+      if (hadController) {
+        Promise.all(tasks).finally(() => {
+          try {
+            if (!sessionStorage.getItem("my2027_apk_sw_cleared")) {
+              sessionStorage.setItem("my2027_apk_sw_cleared", "1");
+              window.location.reload();
+            }
+          } catch {
+            // ignore
+          }
+        });
       }
       return;
     }

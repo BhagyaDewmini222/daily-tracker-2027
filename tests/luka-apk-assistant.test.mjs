@@ -672,4 +672,50 @@ test("APK 10: Full Autonomous App CRUD (Timetable Create/Edit/Delete, Multi-Acti
   const rescued = await listenLukaVoiceCommand({ win: fallbackWin });
   assert.equal(rescued.ok, true);
   assert.equal(rescued.transcript, "open money");
+
+  // 6. Native Android LukaSpeech.postJson direct HTTPS transport works with ZERO CORS/CapacitorHttp dependency!
+  const pluginJava = fs.readFileSync(
+    path.join(ROOT, "android/app/src/main/java/com/my2027/witchcat/LukaSpeechPlugin.java"),
+    "utf8"
+  );
+  assert.ok(pluginJava.includes("public void postJson(PluginCall call)"));
+
+  let nativePostPayload = null;
+  const nativeHttpWin = {
+    Capacitor: {
+      isNativePlatform: () => true,
+      Plugins: {
+        LukaSpeech: {
+          postJson: async (req) => {
+            nativePostPayload = req;
+            return {
+              status: 200,
+              body: JSON.stringify({
+                choices: [
+                  {
+                    message: {
+                      content: JSON.stringify({
+                        replyLang: "en",
+                        reply: "I'm purring great today! Ready to chat or run your day! 🐾",
+                        emotion: "giggle",
+                        actions: [],
+                      }),
+                    },
+                  },
+                ],
+              }),
+            };
+          },
+        },
+      },
+    },
+  };
+  setSavedApkNvidiaKey("nvapi-mock-key-0123456789abcdef0123456789");
+  const nativeRes = await askLukaSmart("how are you?", store.state, store.ui, {
+    win: nativeHttpWin,
+    store,
+  });
+  assert.equal(nativeRes.poweredBy, "nvidia-ai");
+  assert.ok(nativePostPayload?.bodyJson.includes("enable_thinking"));
+  assert.match(nativeRes.reply, /purring great/i);
 });
