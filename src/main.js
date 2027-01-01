@@ -9,6 +9,7 @@
 import { AppStore } from "./core/store.js";
 import { startSchedulers } from "./services/notifications.js";
 import { PwaManager } from "./services/pwa.js";
+import { applyPerformanceTierToDom, detectMobilePerformanceTier } from "./utils/mobilePerf.js";
 import { decorateSpookyBranches } from "./views/branchBorders.js";
 import { renderCalendarView } from "./views/calendarView.js";
 import {
@@ -174,6 +175,11 @@ function boot() {
     },
   });
 
+  // Detect hardware performance tier immediately (lite / balanced / high) for smooth mobile UX!
+  const syncPerfTier = () => applyPerformanceTierToDom(detectMobilePerformanceTier());
+  syncPerfTier();
+  window.addEventListener("resize", syncPerfTier, { passive: true });
+
   // Mount Witch Forest Motion Background & Portable Black Cat Spirit Familiar
   const forest = new WitchForestBackdrop(els.forestEl);
   forest.mount(store.state.profile.ambientMotion !== false);
@@ -240,7 +246,14 @@ function boot() {
     }
 
     document.title = `MY ${store.state.profile.targetYear || 2027} • ${store.ui.page}`;
-    decorateSpookyBranches(document);
+    // Scope branch SVG decoration to changed regions (avoids full-document scan on every tap!)
+    if (els.pageEl) decorateSpookyBranches(els.pageEl);
+    if (els.sidebarEl) decorateSpookyBranches(els.sidebarEl);
+    if (els.dueAlertsEl && !els.dueAlertsEl.classList.contains("hidden")) {
+      decorateSpookyBranches(els.dueAlertsEl);
+    }
+    if (els.moreSheetEl && store.ui.moreMenuOpen) decorateSpookyBranches(els.moreSheetEl);
+    if (els.confirmModalEl && store.ui.confirmModal) decorateSpookyBranches(els.confirmModalEl);
     updateLiveClocks(new Date());
   }
 

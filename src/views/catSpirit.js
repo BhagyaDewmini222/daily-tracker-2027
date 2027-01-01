@@ -514,6 +514,11 @@ export class BlackCatSpirit {
     this.isMovingToWaypoint = false;
     this.pointerX = 0;
     this.pointerY = 0;
+    this.lastRenderX = null;
+    this.lastRenderY = null;
+    this.lastRenderFlip = null;
+    this.isCoarsePointer =
+      typeof window !== "undefined" && Boolean(window.matchMedia?.("(pointer: coarse)")?.matches);
     this.rafId = null;
 
     // Gesture state: 1s hold -> drag move | quick drag/rub -> pet | double-tap -> menu
@@ -992,6 +997,9 @@ export class BlackCatSpirit {
 
   startRealCatLoop() {
     const tick = () => {
+      this.rafId = requestAnimationFrame(tick);
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+
       const now = Date.now();
       const reduced =
         window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches ||
@@ -999,7 +1007,6 @@ export class BlackCatSpirit {
 
       if (!this.moveUnlocked) {
         if (this.beastMode) {
-          // Wild Beast dashes swiftly toward victim cards!
           if (this.isMovingToWaypoint) {
             const dx = this.targetX - this.currentX;
             const dy = this.targetY - this.currentY;
@@ -1014,6 +1021,9 @@ export class BlackCatSpirit {
               this.currentY += (dy / dist) * step;
             }
           }
+        } else if (this.isSleeping()) {
+          // Sleeping peacefully — zero roaming CPU work!
+          return;
         } else if (this.isCaughtNow(now)) {
           this.dockEl?.classList.remove("mina-roaming");
           this.dockEl?.classList.add("mina-caught");
@@ -1041,8 +1051,8 @@ export class BlackCatSpirit {
         this.updatePositionTransform();
       }
 
-      // Eye pupils subtly follow pointer when open-eyed
-      if (!reduced && this.dockEl && this.emotion === "friendly") {
+      // Eye pupils follow mouse pointer on desktop only (saves per-frame work on touch phones!)
+      if (!reduced && !this.isCoarsePointer && this.dockEl && this.emotion === "friendly") {
         const pupils = this.dockEl.querySelector(".spirit-pupils");
         if (pupils && this.pointerX) {
           const cx = this.currentX + 33;
@@ -1053,18 +1063,23 @@ export class BlackCatSpirit {
           pupils.setAttribute("transform", `translate(${ox.toFixed(2)} ${oy.toFixed(2)})`);
         }
       }
-
-      this.rafId = requestAnimationFrame(tick);
     };
     this.rafId = requestAnimationFrame(tick);
   }
 
   updatePositionTransform() {
     if (!this.dockEl) return;
-    this.dockEl.style.transform = `translate3d(${this.currentX.toFixed(1)}px, ${this.currentY.toFixed(1)}px, 0)`;
-    const svg = this.dockEl.querySelector(".spirit-svg");
-    if (svg) {
-      svg.style.setProperty("--mina-flip", String(this.facingFlip));
+    const rx = Math.round(this.currentX * 10) / 10;
+    const ry = Math.round(this.currentY * 10) / 10;
+    if (rx !== this.lastRenderX || ry !== this.lastRenderY) {
+      this.lastRenderX = rx;
+      this.lastRenderY = ry;
+      this.dockEl.style.transform = `translate3d(${rx}px, ${ry}px, 0)`;
+    }
+    if (this.facingFlip !== this.lastRenderFlip) {
+      this.lastRenderFlip = this.facingFlip;
+      const svg = this.dockEl.querySelector(".spirit-svg");
+      if (svg) svg.style.setProperty("--mina-flip", String(this.facingFlip));
     }
   }
 

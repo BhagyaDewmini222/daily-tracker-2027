@@ -748,7 +748,6 @@ p {
   position: absolute;
   width: clamp(64px, 9vw, 96px);
   height: clamp(64px, 9vw, 96px);
-  filter: drop-shadow(0 0 6px rgba(139, 92, 246, 0.35));
 }
 
 .branch-corner.top-left { top: -2px; left: -2px; }
@@ -797,25 +796,26 @@ p {
 .btn-branch-corner.tl { top: -1px; left: -1px; }
 .btn-branch-corner.br { bottom: -1px; right: -1px; transform: scale(-1, -1); }
 
-@media (prefers-reduced-motion: no-preference) {
-  body:not(.motion-paused) .card::before,
-  body:not(.motion-paused) .carryover-bar::before,
-  body:not(.motion-paused) .tp-dialog::before,
-  body:not(.motion-paused) .spirit-popover::before {
+@media (prefers-reduced-motion: no-preference) and (min-width: 961px) {
+  html:not([data-perf="lite"]) body:not(.motion-paused) .card::before,
+  html:not([data-perf="lite"]) body:not(.motion-paused) .carryover-bar::before,
+  html:not([data-perf="lite"]) body:not(.motion-paused) .tp-dialog::before,
+  html:not([data-perf="lite"]) body:not(.motion-paused) .spirit-popover::before {
     animation: runeFlow 11s linear infinite;
   }
-  body:not(.motion-paused) .timetable-spotlight::before,
-  body:not(.motion-paused) .hero-card::before {
+  html:not([data-perf="lite"]) body:not(.motion-paused) .timetable-spotlight::before,
+  html:not([data-perf="lite"]) body:not(.motion-paused) .hero-card::before {
     animation: runeFlow 6.5s linear infinite;
   }
-  body:not(.motion-paused) .branch-corner {
+  html:not([data-perf="lite"]) body:not(.motion-paused) .branch-corner {
     animation: branchPulse 6s ease-in-out infinite alternate;
   }
 }
 
+/* Pure GPU opacity pulse (never animates expensive drop-shadow filters!) */
 @keyframes branchPulse {
-  from { filter: drop-shadow(0 0 4px rgba(139, 92, 246, 0.25)); }
-  to { filter: drop-shadow(0 0 10px rgba(192, 132, 252, 0.55)); }
+  from { opacity: 0.84; }
+  to { opacity: 1; }
 }
 
 @keyframes runeFlow {
@@ -3722,6 +3722,110 @@ body.beast-shake #page {
   .canvas-inner {
     max-width: 1180px;
   }
+}
+
+/* ==========================================================================
+   All-Tier Mobile Performance & Universal Screen Responsiveness Armor
+   - Eliminates 300ms tap delay (`touch-action: manipulation`)
+   - Disables ALL expensive backdrop-filter blur layers on mobile & budget (`lite`) phones
+   - Isolates card layout recalculation via `contain: layout style`
+   - Pauses heavy ambient mist/aura paint loops on budget phones while keeping smooth 60fps UI
+   ========================================================================== */
+
+button,
+a,
+input,
+select,
+textarea,
+.cal-day,
+.timeline-item,
+.habit-tile,
+.mood-face-btn,
+.water-cup-btn,
+.task-row {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: rgba(168, 85, 247, 0.2);
+}
+
+.card,
+.calendar-grid-frame {
+  contain: layout style;
+}
+
+@media (max-width: 960px) {
+  .sidebar,
+  .card,
+  .carryover-bar,
+  .overlay-backdrop,
+  .drawer-backdrop,
+  .sheet-panel,
+  .toast,
+  .tp-dialog,
+  .spirit-speech,
+  .spirit-popover,
+  .hero-date-pill,
+  .weather-pill {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+
+  .sidebar,
+  .sheet-panel,
+  .tp-dialog,
+  .spirit-popover,
+  .spirit-speech {
+    background-color: rgba(14, 6, 28, 0.97);
+  }
+
+  .overlay-backdrop,
+  .drawer-backdrop {
+    background: rgba(5, 2, 12, 0.8);
+  }
+
+  .forest-mist,
+  .forest-aura {
+    animation: none !important;
+  }
+
+  /* Guarantee zero horizontal clipping across all mobile layouts */
+  .page-header,
+  .card-head,
+  .clock-card-body,
+  .beast-banner-row,
+  .actions {
+    min-width: 0;
+  }
+
+  .card-title,
+  .page-title,
+  .stat-value,
+  .task-row span,
+  .timeline-task {
+    overflow-wrap: anywhere;
+  }
+}
+
+/* Budget / Low-RAM Phone Tier (`data-perf="lite"`): Maximum battery & silky 60fps */
+html[data-perf="lite"] .forest-mist,
+html[data-perf="lite"] .forest-aura,
+html[data-perf="lite"] .forest-layer {
+  animation: none !important;
+}
+
+html[data-perf="lite"] .card,
+html[data-perf="lite"] .calendar-grid-frame,
+html[data-perf="lite"] .sidebar,
+html[data-perf="lite"] .tp-dialog,
+html[data-perf="lite"] .sheet-panel,
+html[data-perf="lite"] .spirit-popover,
+html[data-perf="lite"] .spirit-speech {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+}
+
+html[data-perf="lite"] .cat-spirit-btn .spirit-svg {
+  filter: none;
 }
 
 @media (prefers-reduced-motion: reduce) {

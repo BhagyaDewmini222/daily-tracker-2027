@@ -144,34 +144,94 @@ export function renderProfileView(container, store) {
             <div class="card-head-left">
               <span class="card-icon-badge">${icon("Cloud", 17)}</span>
               <div>
-                <h2 class="card-title">Optional Cloud Sync</h2>
-                <p class="card-sub">Always saves locally first; sign in only for multi-device sync</p>
+                <h2 class="card-title">Cloud Login &amp; Firebase Sync</h2>
+                <p class="card-sub">Local-first always · Real-time multi-device sync when signed in</p>
               </div>
             </div>
+            <span class="badge ${
+              ui.syncStatus === "synced"
+                ? "badge-ok"
+                : ui.syncStatus === "error" || ui.syncStatus === "offline"
+                  ? "badge-warn"
+                  : ""
+            }">${esc(ui.syncMessage)}</span>
           </div>
 
           ${
             user
               ? `
               <div class="inner-tile" style="margin-bottom:12px">
-                <div class="small">Connected as: <strong>${esc(user.email || "Anonymous browser session")}</strong></div>
+                <div class="row wrap" style="gap:6px">
+                  <div class="small">
+                    <strong>${esc(user.email || "Guest Cloud Session")}</strong>
+                    ${user.isAnonymous ? `<span class="badge" style="margin-inline-start:6px">Guest</span>` : `<span class="badge badge-ok" style="margin-inline-start:6px">Verified</span>`}
+                  </div>
+                  ${
+                    ui.lastSyncedAt
+                      ? `<span class="xs muted tabular">Synced ${new Date(ui.lastSyncedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>`
+                      : ""
+                  }
+                </div>
                 <div class="xs muted" style="margin-top:4px;overflow-wrap:break-word">UID: ${esc(user.uid)}</div>
               </div>
+
+              ${
+                user.isAnonymous
+                  ? `
+                  <form id="upgradeGuestForm" class="inner-tile stack-sm" style="margin-bottom:12px">
+                    <div class="xs text-accent" style="font-weight:700">Upgrade Guest to Permanent Email Account</div>
+                    <input id="upgradeEmail" class="field" type="email" placeholder="Your email address" autocomplete="email">
+                    <input id="upgradePassword" class="field" type="password" placeholder="Create password (min 6 chars)" autocomplete="new-password">
+                    <div id="upgradeMsg" class="xs text-danger" style="min-height:14px"></div>
+                    <button type="submit" class="btn small primary">Link Email &amp; Keep All Data</button>
+                  </form>`
+                  : ""
+              }
+
               <div class="actions">
-                <button type="button" class="btn primary" id="syncNowBtn">Sync now</button>
-                <button type="button" class="btn" id="signOutBtn">Sign out (keep local data)</button>
+                <button type="button" class="btn small primary" id="syncNowBtn">Push Sync Now</button>
+                <button type="button" class="btn small" id="pullCloudBtn">Pull Latest</button>
+                <button type="button" class="btn small" id="testConnBtn">Test Connection</button>
+                <button type="button" class="btn small ghost" id="signOutBtn">Sign out</button>
               </div>`
               : `
               <form id="cloudAuthForm" class="stack-sm">
-                <input id="cloudEmail" class="field" type="email" placeholder="Email address" autocomplete="email">
-                <input id="cloudPassword" class="field" type="password" placeholder="Password (min 6 characters)" autocomplete="current-password">
+                <input id="cloudEmail" class="field" type="email" placeholder="Email address" autocomplete="email" required>
+                <div class="actions" style="gap:6px">
+                  <input id="cloudPassword" class="field" style="flex:1" type="password" placeholder="Password (min 6 characters)" autocomplete="current-password">
+                  <button type="button" class="btn small ghost" id="togglePwdVisBtn" aria-label="Show password">Show</button>
+                </div>
                 <div id="cloudAuthMsg" class="xs text-danger" style="min-height:16px"></div>
                 <div class="actions">
-                  <button type="button" class="btn primary" id="cloudSignInBtn">Sign in</button>
+                  <button type="submit" class="btn primary" id="cloudSignInBtn">Sign in</button>
                   <button type="button" class="btn" id="cloudSignUpBtn">Create account</button>
-                  <button type="button" class="btn ghost" id="cloudAnonBtn">Anonymous sync</button>
+                  <button type="button" class="btn ghost" id="cloudGoogleBtn">Google</button>
+                </div>
+                <div class="actions" style="justify-content:space-between;margin-top:2px">
+                  <button type="button" class="link-btn xs" id="cloudForgotBtn">Forgot password?</button>
+                  <button type="button" class="link-btn xs" id="cloudAnonBtn">Guest cloud sync</button>
+                  <button type="button" class="link-btn xs" id="testConnBtn">Test Firebase</button>
                 </div>
               </form>`
+          }
+
+          ${
+            ui.cloudDiagnostic
+              ? `
+              <div class="inner-tile" style="margin-top:12px;padding:10px 12px">
+                <div class="xs ${ui.cloudDiagnostic.ok ? "text-ok" : "text-warn"}" style="font-weight:700">
+                  ${esc(ui.cloudDiagnostic.summary)}
+                </div>
+                <div class="stack-sm" style="margin-top:6px;gap:4px">
+                  ${(ui.cloudDiagnostic.checks || [])
+                    .map(
+                      (c) =>
+                        `<div class="xs muted">${c.ok ? "✓" : "⚠"} <strong>${esc(c.label)}:</strong> ${esc(c.detail)}</div>`
+                    )
+                    .join("")}
+                </div>
+              </div>`
+              : ""
           }
         </article>
 
@@ -305,9 +365,11 @@ export function renderProfileView(container, store) {
     store.emit();
   });
 
-  const setAuthMsg = (msg) => {
+  const setAuthMsg = (msg, ok = false) => {
     const el = container.querySelector("#cloudAuthMsg");
-    if (el) el.textContent = msg;
+    if (!el) return;
+    el.className = `xs ${ok ? "text-ok" : "text-danger"}`;
+    el.textContent = msg;
   };
 
   const getCreds = () => {
@@ -324,29 +386,83 @@ export function renderProfileView(container, store) {
     return { email, password };
   };
 
-  container.querySelector("#cloudSignInBtn")?.addEventListener("click", async () => {
+  container.querySelector("#togglePwdVisBtn")?.addEventListener("click", (e) => {
+    const inp = container.querySelector("#cloudPassword");
+    if (!inp) return;
+    const isPwd = inp.type === "password";
+    inp.type = isPwd ? "text" : "password";
+    e.currentTarget.textContent = isPwd ? "Hide" : "Show";
+  });
+
+  const handleEmailSignIn = async () => {
     const c = getCreds();
     if (!c) return;
-    setAuthMsg("Signing in…");
+    setAuthMsg("Signing in…", true);
     const res = await store.sync.signInEmail(c.email, c.password);
     if (!res.ok) setAuthMsg(res.error);
-    else store.notifyToast("Signed in to cloud sync ✓");
+    else store.notifyToast("Signed in to Firebase cloud sync ✓");
+  };
+
+  container.querySelector("#cloudAuthForm")?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    handleEmailSignIn();
   });
 
   container.querySelector("#cloudSignUpBtn")?.addEventListener("click", async () => {
     const c = getCreds();
     if (!c) return;
-    setAuthMsg("Creating account…");
+    setAuthMsg("Creating account…", true);
     const res = await store.sync.signUpEmail(c.email, c.password);
     if (!res.ok) setAuthMsg(res.error);
     else store.notifyToast("Account created & cloud sync enabled ✓");
   });
 
+  container.querySelector("#cloudGoogleBtn")?.addEventListener("click", async () => {
+    setAuthMsg("Opening Google Sign-In…", true);
+    const res = await store.sync.signInGoogle();
+    if (!res.ok) setAuthMsg(res.error);
+    else if (!res.redirected) store.notifyToast("Signed in with Google ✓");
+  });
+
+  container.querySelector("#cloudForgotBtn")?.addEventListener("click", async () => {
+    const email = (container.querySelector("#cloudEmail")?.value || "").trim();
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      setAuthMsg("Enter your email address above first to reset your password.");
+      return;
+    }
+    setAuthMsg("Sending reset email…", true);
+    const res = await store.sync.sendPasswordReset(email);
+    if (!res.ok) setAuthMsg(res.error);
+    else setAuthMsg("Password reset link sent! Check your inbox/spam folder.", true);
+  });
+
   container.querySelector("#cloudAnonBtn")?.addEventListener("click", async () => {
-    setAuthMsg("Connecting anonymous cloud backup…");
+    setAuthMsg("Connecting guest cloud sync…", true);
     const res = await store.sync.signInAnonymous();
     if (!res.ok) setAuthMsg(res.error);
-    else store.notifyToast("Anonymous cloud sync enabled ✓");
+    else store.notifyToast("Guest cloud sync enabled ✓");
+  });
+
+  container.querySelector("#upgradeGuestForm")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const email = (container.querySelector("#upgradeEmail")?.value || "").trim();
+    const password = container.querySelector("#upgradePassword")?.value || "";
+    const msgEl = container.querySelector("#upgradeMsg");
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      if (msgEl) msgEl.textContent = "Enter a valid email address.";
+      return;
+    }
+    if (password.length < 6) {
+      if (msgEl) msgEl.textContent = "Password must be at least 6 characters.";
+      return;
+    }
+    if (msgEl) msgEl.textContent = "Linking account…";
+    const res = await store.sync.upgradeAnonymousToEmail(email, password);
+    if (!res.ok) {
+      if (msgEl) msgEl.textContent = res.error;
+    } else {
+      store.notifyToast("Guest account upgraded to permanent Email login ✓");
+    }
   });
 
   container.querySelector("#syncNowBtn")?.addEventListener("click", async () => {
@@ -354,9 +470,23 @@ export function renderProfileView(container, store) {
     store.notifyToast(res.ok ? "Synced to cloud ✓" : res.error, { tone: res.ok ? "info" : "error" });
   });
 
+  container.querySelector("#pullCloudBtn")?.addEventListener("click", async () => {
+    const res = await store.sync.pullFromCloud({ isInitialPull: true });
+    store.notifyToast(res.ok ? "Cloud data checked & merged ✓" : res.error, {
+      tone: res.ok ? "info" : "error",
+    });
+  });
+
+  container.querySelector("#testConnBtn")?.addEventListener("click", async () => {
+    store.notifyToast("Testing Firebase connection…");
+    store.ui.cloudDiagnostic = await store.sync.testConnection();
+    store.emit();
+  });
+
   container.querySelector("#signOutBtn")?.addEventListener("click", async () => {
     const res = await store.sync.signOut();
-    store.notifyToast(res.ok ? "Signed out — local data kept" : res.error);
+    store.ui.cloudDiagnostic = null;
+    store.notifyToast(res.ok ? "Signed out — local data safely kept" : res.error);
   });
 
   container.querySelector("#exportBackupBtn")?.addEventListener("click", () => {

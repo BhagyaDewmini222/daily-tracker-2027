@@ -113,15 +113,15 @@ export function renderChrome(
           <span class="xs muted">Local time</span>
           <span class="xs tabular text-secondary" id="clockSidebar">--:--</span>
         </div>
-        <div class="sidebar-privacy">
-          ${icon("Lock", 14)}
+        <button type="button" class="sidebar-privacy" data-nav="Profile" style="width:100%;text-align:start;cursor:pointer" title="Open Cloud Login & Sync settings">
+          ${icon("Cloud", 14)}
           <span class="sync-dot ${dotClass}" aria-hidden="true"></span>
           <span>${
             ui.cloudUser
-              ? esc(syncMessage)
-              : "Private & offline · saved on this device"
+              ? `${esc(syncMessage)} · ${esc(ui.cloudUser.email || "Guest")}`
+              : "Local mode · Tap to Sign in & Sync"
           }</span>
-        </div>
+        </button>
       </div>
     `;
   }

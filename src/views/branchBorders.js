@@ -138,13 +138,18 @@ function createMiniTwigOverlay() {
 
 const CARD_SELECTOR =
   ".card, .tp-dialog, .confirm-dialog, .sheet-panel, .spirit-popover, .carryover-bar, .calendar-grid-frame";
-const MINI_BRANCH_SELECTOR =
+const MINI_BRANCH_SELECTOR_FULL =
   ".btn:not(.ghost):not(.small), .btn.primary, .time-trigger-btn, .sidebar-timetable-cta, .install-cta-btn, .sidebar-profile-card, .inner-tile, .habit-tile, .timeline-item, .journal-item, .cal-day.selected, .cal-day.today, .affirmation-box, .alert-banner";
+// On budget/lite phones, keep full branch overlays on all Cards/Calendar/Modals + primary buttons,
+// while skipping extra SVG DOM nodes inside repetitive dense list rows to save RAM & layout time!
+const MINI_BRANCH_SELECTOR_LITE =
+  ".btn.primary, .time-trigger-btn, .sidebar-timetable-cta, .install-cta-btn, .cal-day.selected, .cal-day.today, .alert-banner";
 
 export function decorateSpookyBranches(root = document) {
   if (typeof document === "undefined" || !root) return;
   ensureBranchSvgDefs();
 
+  const isLite = document.documentElement?.dataset?.perf === "lite";
   const cards = root.querySelectorAll ? root.querySelectorAll(CARD_SELECTOR) : [];
   for (const el of cards) {
     if (el.querySelector(":scope > .branch-border-overlay")) continue;
@@ -155,7 +160,8 @@ export function decorateSpookyBranches(root = document) {
     el.prepend(createCardOverlay(isSpotlight));
   }
 
-  const minis = root.querySelectorAll ? root.querySelectorAll(MINI_BRANCH_SELECTOR) : [];
+  const miniSel = isLite ? MINI_BRANCH_SELECTOR_LITE : MINI_BRANCH_SELECTOR_FULL;
+  const minis = root.querySelectorAll ? root.querySelectorAll(miniSel) : [];
   for (const el of minis) {
     if (el.querySelector(":scope > .btn-branch-overlay")) continue;
     el.classList.add("has-branch-frame");

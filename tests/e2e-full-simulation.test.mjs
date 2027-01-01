@@ -20,6 +20,7 @@ import {
   HOLD_TO_MOVE_MS,
   isMinaSleepingState,
 } from "../src/views/catSpirit.js";
+import { detectMobilePerformanceTier } from "../src/utils/mobilePerf.js";
 import { renderHomeView } from "../src/views/homeView.js";
 import { renderCalendarView } from "../src/views/calendarView.js";
 import { renderProgressView } from "../src/views/progressView.js";
@@ -486,4 +487,44 @@ test("E2E 4: Live HTTP Server Site Verification (index.html, manifest.webmanifes
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }
+});
+
+test("E2E 5: Adaptive Mobile Performance Tiers (Budget Phones -> Flagships) & Zero Heavy Mobile GPU Paint Loops", () => {
+  // Budget 2GB RAM Android phone -> "lite"
+  assert.equal(
+    detectMobilePerformanceTier({ navigator: { deviceMemory: 2, hardwareConcurrency: 4 }, innerWidth: 360, coarsePointer: true }),
+    "lite"
+  );
+  // Save-Data enabled -> "lite"
+  assert.equal(
+    detectMobilePerformanceTier({ navigator: { connection: { saveData: true }, deviceMemory: 8 }, innerWidth: 390, coarsePointer: true }),
+    "lite"
+  );
+  // Reduced motion -> "lite"
+  assert.equal(
+    detectMobilePerformanceTier({ reducedMotion: true, innerWidth: 1440, coarsePointer: false }),
+    "lite"
+  );
+  // Mid-range 8GB mobile phone -> "balanced"
+  assert.equal(
+    detectMobilePerformanceTier({ navigator: { deviceMemory: 8, hardwareConcurrency: 8 }, innerWidth: 390, coarsePointer: true }),
+    "balanced"
+  );
+  // High-spec desktop -> "high"
+  assert.equal(
+    detectMobilePerformanceTier({ navigator: { deviceMemory: 16, hardwareConcurrency: 12 }, innerWidth: 1440, coarsePointer: false }),
+    "high"
+  );
+
+  // Verify Forest Backdrop uses sprite atlas drawImage (ZERO per-frame createRadialGradient inside drawParticle!)
+  const forestSrc = fs.readFileSync(path.join(ROOT, "src/views/forestBackdrop.js"), "utf8");
+  assert.ok(forestSrc.includes("createFireflySprites"));
+  assert.ok(forestSrc.includes("this.ctx.drawImage(sprite"));
+
+  // Verify CSS has touch-action: manipulation, mobile backdrop-filter strip, lite tier, and zero drop-shadow animation
+  const cssSrc = fs.readFileSync(path.join(ROOT, "styles/app.css"), "utf8");
+  assert.ok(cssSrc.includes("touch-action: manipulation"));
+  assert.ok(cssSrc.includes("backdrop-filter: none !important"));
+  assert.ok(cssSrc.includes('html[data-perf="lite"]'));
+  assert.ok(!cssSrc.includes("from { filter: drop-shadow"));
 });

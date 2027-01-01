@@ -24,7 +24,7 @@ import {
 import { instantiateTemplate } from "../domain/templates.js";
 import { isValidDateKey, todayKey } from "../utils/date.js";
 import { clamp, safeNumber, trimString, uid } from "../utils/format.js";
-import { FirebaseSyncService } from "../services/firebaseSync.js";
+import { FirebaseSyncService, mergeWorkspaces } from "../services/firebaseSync.js";
 import {
   clearLocalWorkspace,
   hasPreImportSnapshot,
@@ -86,6 +86,8 @@ export class AppStore {
       weather: getInitialWeatherState(),
       syncStatus: "local",
       syncMessage: "Local storage mode",
+      lastSyncedAt: 0,
+      cloudDiagnostic: null,
       cloudUser: null,
       dueAlerts: [],
       liveNotices: [],
@@ -100,24 +102,45 @@ export class AppStore {
 
     this.sync.bindCallbacks({
       getLocalState: () => this.state,
-      onStatusChange: (status, message) => {
+      onStatusChange: (status, message, syncedAt) => {
         this.ui.syncStatus = status;
         this.ui.syncMessage = message;
+        if (syncedAt) this.ui.lastSyncedAt = syncedAt;
         this.emit();
       },
       onUserChange: (cloudUser) => {
         this.ui.cloudUser = cloudUser;
         this.emit();
       },
-      onCloudStateLoaded: (cloudState, cloudHasData) => {
+      onCloudStateLoaded: (cloudState, cloudHasData, meta = {}) => {
+        if (meta.syncedAt) this.ui.lastSyncedAt = meta.syncedAt;
         const localHasData = this.hasAnyLocalData();
-        if (cloudHasData && (!localHasData || cloudState.updatedAt > this.state.updatedAt)) {
+
+        if (meta.isInitialPull) {
+          // Non-destructive merge on initial login so offline local work is NEVER wiped!
+          const { state: merged, needsPush } = mergeWorkspaces(this.state, cloudState);
+          this.state = merged;
+          saveLocalWorkspace(this.state);
+          this.notifyToast(
+            cloudHasData && localHasData
+              ? "Merged local & cloud data safely ✓"
+              : cloudHasData
+                ? "Synced latest data from cloud ✓"
+                : "Uploaded local data to cloud ✓"
+          );
+          this.emit();
+          if (needsPush) {
+            this.sync.pushNow(this.state);
+          }
+          return;
+        }
+
+        // Subsequent live realtime `onSnapshot` update from another device
+        if (cloudHasData && cloudState.updatedAt > (this.state.updatedAt || 0)) {
           this.state = cloudState;
           saveLocalWorkspace(this.state);
-          this.notifyToast("Synced latest data from cloud ✓");
+          this.notifyToast("Live cloud update synced ✓");
           this.emit();
-        } else if (localHasData && (!cloudHasData || this.state.updatedAt > cloudState.updatedAt)) {
-          this.sync.pushNow(this.state);
         }
       },
     });
