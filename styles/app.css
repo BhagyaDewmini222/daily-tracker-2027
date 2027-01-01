@@ -1321,18 +1321,38 @@ textarea.field {
 
 .altar-art-svg { width: 100%; height: 100%; display: block; }
 
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
 .polaroid-overlay-actions {
   position: absolute;
   bottom: 10px;
   inset-inline-end: 10px;
+  z-index: 8;
   display: flex;
   gap: 6px;
+}
+
+.polaroid-change-btn {
+  background: rgba(14, 7, 28, 0.92);
+  border-color: rgba(192, 132, 252, 0.55);
+  color: var(--text-primary);
 }
 
 .polaroid-weather-pill {
   position: absolute;
   top: 10px;
   inset-inline-start: 10px;
+  z-index: 8;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -2797,12 +2817,55 @@ textarea.field {
   animation: fadeIn 180ms var(--ease-out) both;
 }
 
-/* Pointer-Only Hover States */
-/* Mina Purring Eyes, Giggle, Comfort, Bothering, Grabbed, Wild Beast & 1s Hold Ring */
+/* Luka Smooth Animations: Banking Tilt, Natural Blink, Ear Twitch, Wake Stretch, Sleep & Wild Beast */
 .spirit-svg {
-  transform: scaleX(var(--mina-flip, 1)) scale(var(--beast-scale, 1));
-  transition: transform 280ms cubic-bezier(0.22, 1.2, 0.36, 1), filter 220ms var(--ease-out);
+  transform: scaleX(var(--mina-flip, 1)) scale(var(--beast-scale, 1)) rotate(var(--luka-tilt, 0deg));
+  transition: transform 240ms cubic-bezier(0.22, 1.2, 0.36, 1), filter 220ms var(--ease-out);
   transform-origin: center center;
+}
+
+.spirit-eyes-open {
+  transform-origin: 40px 36.5px;
+  animation: lukaBlink 4.8s ease-in-out infinite;
+}
+
+.luka-ear-l {
+  transform-origin: 27px 29px;
+  animation: lukaEarTwitchL 6.4s ease-in-out infinite;
+}
+
+.luka-ear-r {
+  transform-origin: 53px 29px;
+  animation: lukaEarTwitchR 7.8s ease-in-out infinite;
+}
+
+.luka-stretching .spirit-body-group {
+  transform-origin: 40px 64px;
+  animation: lukaWakeStretch 900ms cubic-bezier(0.22, 1.25, 0.36, 1) both;
+}
+
+@keyframes lukaBlink {
+  0%, 92%, 100% { transform: scaleY(1); }
+  95.5% { transform: scaleY(0.08); }
+}
+
+@keyframes lukaEarTwitchL {
+  0%, 88%, 100% { transform: rotate(0deg); }
+  91% { transform: rotate(-11deg); }
+  94% { transform: rotate(4deg); }
+}
+
+@keyframes lukaEarTwitchR {
+  0%, 86%, 100% { transform: rotate(0deg); }
+  89% { transform: rotate(12deg); }
+  92% { transform: rotate(-3deg); }
+}
+
+@keyframes lukaWakeStretch {
+  0% { transform: scaleX(1.06) scaleY(0.88); }
+  40% { transform: scaleX(0.92) scaleY(1.16) translate3d(0, -4px, 0); }
+  75% { transform: scaleX(1.04) scaleY(0.96); }
+  100% { transform: scaleX(1) scaleY(1); }
 }
 
 .hold-ring-track,
@@ -3826,6 +3889,155 @@ html[data-perf="lite"] .spirit-speech {
 
 html[data-perf="lite"] .cat-spirit-btn .spirit-svg {
   filter: none;
+}
+
+/* ==========================================================================
+   Luka Smart Command Strip, Momentum Grade Badges & Mobile Snap-Scroll Bar
+   ========================================================================== */
+
+.smart-command-card {
+  padding: 15px 18px;
+}
+
+.smart-cmd-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.smart-cmd-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: 1;
+  min-width: 0;
+}
+
+.smart-cmd-eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--accent-300);
+}
+
+.smart-cmd-title {
+  font-size: 0.96rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  margin: 2px 0;
+  overflow-wrap: anywhere;
+}
+
+.smart-cmd-cta {
+  flex-shrink: 0;
+}
+
+.momentum-grade-badge {
+  width: 42px;
+  height: 42px;
+  border-radius: 11px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-display);
+  font-size: 1.35rem;
+  font-weight: 700;
+  flex-shrink: 0;
+  background: linear-gradient(145deg, #270e49, #15072a);
+  border: 1.5px solid rgba(192, 132, 252, 0.58);
+  color: var(--accent-300);
+  box-shadow: inset 0 0 12px rgba(168, 85, 247, 0.28);
+}
+
+.momentum-grade-badge.grade-s {
+  border-color: #fbbf24;
+  color: #fde047;
+  background: linear-gradient(145deg, #3b1768, #240c42);
+}
+
+.momentum-grade-badge.grade-a {
+  border-color: #5eead4;
+  color: #5eead4;
+}
+
+.momentum-grade-badge.grade-b {
+  border-color: #c084fc;
+  color: #d8b4fe;
+}
+
+.momentum-grade-badge.grade-c,
+.momentum-grade-badge.grade-new {
+  border-color: rgba(168, 85, 247, 0.45);
+  color: var(--text-secondary);
+  font-size: 0.85rem;
+}
+
+.mobile-snap-strip {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 11px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x proximity;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  padding-bottom: 2px;
+}
+
+.mobile-snap-strip::-webkit-scrollbar {
+  display: none;
+}
+
+.snap-chip {
+  flex: 0 0 auto;
+  scroll-snap-align: start;
+  white-space: nowrap;
+}
+
+/* Native-feeling 0.96 tactile press response on all interactive mobile controls */
+.btn:not(:disabled):active,
+.quick-chip:not(:disabled):active,
+.cal-day:not(:disabled):active,
+.timeline-item:not(:disabled):active,
+.habit-tile:not(:disabled):active,
+.mood-face-btn:not(:disabled):active,
+.bottom-nav button:not(:disabled):active {
+  transform: scale(0.96);
+  transition: transform 150ms ease-out;
+}
+
+/* Smooth momentum scrolling & containment inside mobile drawers/sheets/modals */
+.sidebar,
+.sheet-panel,
+.tp-dialog,
+.spirit-popover {
+  overscroll-behavior-y: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+@media (max-width: 720px) {
+  .smart-command-card {
+    padding: 13px 14px;
+  }
+
+  .smart-cmd-cta {
+    width: 100%;
+    justify-content: center;
+  }
+
+  .momentum-grade-badge {
+    width: 38px;
+    height: 38px;
+    font-size: 1.2rem;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

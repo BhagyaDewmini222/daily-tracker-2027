@@ -564,7 +564,7 @@ test("12. Mina self-thinking brain: 4s idle thoughts, bother mode, petting, Q&A,
 
   // 2. Bothering & petting affection progression
   const bother = generateMinaBotherLine(2);
-  assert.match(bother, /Mina/i);
+  assert.match(bother, /Luka/i);
   const petBefore = store.state.profile.mina.affection;
   const petAfter = store.petMina();
   assert.equal(petAfter, petBefore + 1);

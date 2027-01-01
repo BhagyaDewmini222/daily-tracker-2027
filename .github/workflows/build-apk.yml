@@ -68,7 +68,7 @@ jobs:
             - Works on Android 7+ without needing Google Chrome installed
             - 100% offline bundled (~3–5 MB)
             - Native Android background alarm notifications (fires even when app is closed)
-            - Firebase Cloud Sync + Mina Black Cat Spirit + Witch Tree Branch UI
+            - Firebase Cloud Sync + Luka Black Cat Spirit + Witch Tree Branch UI
 
             Tap **MY-2027-WitchCat.apk** below on your Android phone to download and install!
           files: dist-apk/MY-2027-WitchCat.apk

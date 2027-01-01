@@ -1,27 +1,25 @@
 /**
- * Mina — Autonomous, Real-Cat Roaming Black Cat Spirit Familiar + 1-Minute Wild Beast Rampage.
+ * Luka — Autonomous, Real-Cat Roaming Black Cat Spirit Familiar + Sleep + 1-Minute Wild Beast Rampage.
  * Exact Gesture & Behavior Specification:
- * - Roams freely all over the screen like a real curious black cat (smooth trotting glide + pauses).
- * - Catch Mina (touch/tap once) -> stays put right where caught for 10 full seconds (`CAUGHT_STAY_MS = 10000`).
- *   If untouched for 10s, resumes roaming everywhere across the screen!
- * - Tap & Hold for 1 second (`HOLD_TO_MOVE_MS = 1000`) -> visual hold ring fills -> drag to MOVE Mina anywhere!
- * - Drag/rub across Mina WITHOUT holding 1 second -> PETS Mina (purring eyes, blush cheeks, rising hearts)!
- * - Double-tap on Mina -> opens Mina's Familiar Menu & Ask-Mina self-thinking panel!
- * - Speaks short 1–2 sentence funny/jokey/emotional/never-give-up thoughts after 4s idle.
+ * - Roams smoothly all over the screen with velocity-eased gliding, natural blinking, ear twitches & banking tilt.
+ * - Catch Luka (touch/tap once) -> stays put right where caught for 10 full seconds (`CAUGHT_STAY_MS = 10000`).
+ * - Tap & Hold for 1 second (`HOLD_TO_MOVE_MS = 1000`) -> visual hold ring fills -> drag to MOVE Luka anywhere!
+ * - Drag/rub across Luka WITHOUT holding 1 second -> PETS Luka (purring eyes, blush cheeks, rising hearts)!
+ * - Double-tap on Luka -> opens Luka's Familiar Menu & Ask-Luka intelligent assistant panel!
+ * - Sleep Mode (🌙 Sleep / ☀️ Wake) -> curls up peacefully on a moonbeam pillow with closed eyes, rhythmic breathing & floating Zzz.
  * - If ignored for 1 full minute (`BEAST_TRIGGER_MS = 60000`), transforms into a Giant Wild Witch-Beast
  *   that pounces across the page, slashes/cracks and eats UI cards visually (NEVER deleting user data!).
- *   Petting Mina 5 times (`BEAST_PETS_TO_CALM = 5`) shrinks & calms her and magically restores all cards
- *   (or refreshing the page restores everything).
+ *   Petting Luka 5 times (`BEAST_PETS_TO_CALM = 5`) shrinks & calms him and magically restores all cards.
  */
 
 import { decideNextAction, getDaySummary, sortGoals } from "../domain/algorithms.js";
 import {
-  askMinaBrain,
-  generateMinaBeastCalmLine,
-  generateMinaBeastLine,
-  generateMinaBotherLine,
-  generateMinaIdleThought,
-  generateMinaPetResponse,
+  askLukaBrain,
+  generateLukaBeastCalmLine,
+  generateLukaBeastLine,
+  generateLukaBotherLine,
+  generateLukaIdleThought,
+  generateLukaPetResponse,
 } from "../domain/minaBrain.js";
 import { esc } from "../utils/format.js";
 import { decorateSpookyBranches } from "./branchBorders.js";
@@ -35,23 +33,19 @@ export const BEAST_TRIGGER_MS = 60000;
 export const BEAST_WARNING_MS = 45000;
 export const BEAST_PETS_TO_CALM = 5;
 
-/**
- * Pure gesture classifier helper (unit-testable in Node!).
- */
 export function classifyMinaGesture({ elapsedMs, moveDistPx, isSecondTapWithinWindow }) {
   if (elapsedMs >= HOLD_TO_MOVE_MS) return "move";
   if (moveDistPx >= 10) return "pet";
   if (isSecondTapWithinWindow) return "open-menu";
   return "catch-tap";
 }
+export const classifyLukaGesture = classifyMinaGesture;
 
 export function isMinaSleepingState(state) {
   return Boolean(state?.profile?.mina?.muted);
 }
+export const isLukaSleepingState = isMinaSleepingState;
 
-/**
- * Pure Beast Mode progression calculator (unit-testable in Node!).
- */
 export function computeBeastStage({ ignoredMs, beastPets = 0, isMobile = false }) {
   if (ignoredMs < BEAST_TRIGGER_MS) {
     return { active: false, level: 0, scale: 1, calmed: false };
@@ -74,44 +68,44 @@ const PAGE_LINES = {
   ],
   Calendar: [
     "Every square ahead is a fresh plot twist waiting for you! 💜",
-    "Time-traveling through 2027? Don't forget Mina's head pats!",
+    "Time-traveling through 2027? Don't forget Luka's head pats!",
   ],
   Progress: [
     "Look at those bars climbing — messy progress still beats standing still! 🔥",
-    "My favorite cat toy is watching your weekly score go up!",
+    "Luka's favorite cat toy is watching your weekly score go up!",
   ],
   Habits: [
     "Missed a day? Shake it off — icons restart and build a bigger streak! ⚡",
     "My habit is napping 16 hours. Yours are way cooler!",
   ],
   Goals: [
-    "I believe in every single goal here — never give up! 🌙",
+    "Luka believes in every single goal here — never give up! 🌙",
     "Big dreams scare normal people. Good thing we're witch-coded! ✨",
   ],
   Journal: [
-    "Spill the tea here — quiet moonlight, zero judgment, Mina's listening. 💜",
-    "Dear diary: my human is unstoppable and Mina looks adorable.",
+    "Spill the tea here — quiet moonlight, zero judgment, Luka's listening. 💜",
+    "Dear diary: my human is unstoppable and Luka looks adorable.",
   ],
   Mood: [
-    "Whatever you feel right now is valid — Mina's right beside you! 💜",
+    "Whatever you feel right now is valid — Luka's right beside you! 💜",
     "Grumpy mood? Hiss softly at the screen. Cat-approved therapy! 😼",
   ],
   Money: [
     "Tracking every rupee like a rich auntie in the making! 💸✨",
-    "Remember: imaginary salmon treats for Mina count as essentials! 🐟",
+    "Remember: imaginary salmon treats for Luka count as essentials! 🐟",
   ],
   Reminders: [
-    "Set a reminder and I'll poke you right on time — minus the claws! 🐾",
+    "Set a reminder and Luka will poke you right on time — minus the claws! 🐾",
   ],
   Profile: [
-    "Spell-room settings! Adjust mobile zoom or test my live bells here. ✨",
+    "Spell-room settings! Test Luka's live device bells or sync to the cloud here. ✨",
   ],
 };
 
 const TASK_CHEERS = [
-  "BOOM!! Another ritual crushed — Mina is literally doing backflips! ⚡",
+  "BOOM!! Another ritual crushed — Luka is literally doing backflips! ⚡",
   "Look at you go, unstoppable legend! Never give up! 🔥",
-  "One more checked off! If I had thumbs I'd be clapping right now! 🐾",
+  "One more checked off! If Luka had thumbs I'd be clapping right now! 🐾",
   "So proud of you — every single tick makes future-you glow! 💜",
 ];
 
@@ -119,9 +113,6 @@ function pickRandom(arr) {
   return arr[Math.floor(Math.random() * arr.length)];
 }
 
-/**
- * Playful synthesized Web Audio beast growl/chomp FX (zero external files).
- */
 function playBeastChompSound(enabled) {
   if (!enabled || typeof window === "undefined") return;
   try {
@@ -147,10 +138,6 @@ function playBeastChompSound(enabled) {
   }
 }
 
-/**
- * Single-layer GPU Canvas FX Renderer for Beast Claw Slashes, Obsidian Shards & Calming Sparkles.
- * Keeps mobile locked at 60fps with ZERO DOM particle node spam.
- */
 class BeastFxCanvas {
   constructor() {
     this.canvas = null;
@@ -175,7 +162,7 @@ class BeastFxCanvas {
 
   resize() {
     if (!this.canvas || !this.ctx) return;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
     const w = window.innerWidth || 390;
     const h = window.innerHeight || 844;
     this.canvas.width = Math.floor(w * dpr);
@@ -189,7 +176,6 @@ class BeastFxCanvas {
     const isMobile = (window.innerWidth || 1024) <= 768;
     const span = Math.min(180, Math.max(85, width * 0.65));
 
-    // 3 parallel claw marks diagonally slashing across the card
     for (let i = -1; i <= 1; i++) {
       this.slashes.push({
         x: x + i * 16,
@@ -201,12 +187,11 @@ class BeastFxCanvas {
       });
     }
 
-    // Obsidian & crimson-violet shatter shards (throttled count for mobile 60fps)
-    const count = isMobile ? 14 : 22;
+    const count = isMobile ? 12 : 20;
     const palette = ["#090412", "#a855f7", "#f43f5e", "#fbbf24", "#e879f9"];
     for (let i = 0; i < count; i++) {
       const a = Math.random() * Math.PI * 2;
-      const spd = 2.4 + Math.random() * 5.6;
+      const spd = 2.4 + Math.random() * 5.2;
       this.particles.push({
         x: x + (Math.random() - 0.5) * 36,
         y: y + (Math.random() - 0.5) * 28,
@@ -214,23 +199,23 @@ class BeastFxCanvas {
         vy: Math.sin(a) * spd - 2.1,
         rot: Math.random() * Math.PI,
         vrot: (Math.random() - 0.5) * 0.28,
-        size: 3 + Math.random() * 5.5,
+        size: 3 + Math.random() * 5.2,
         color: palette[i % palette.length],
         life: 1,
-        decay: 0.022 + Math.random() * 0.018,
+        decay: 0.024 + Math.random() * 0.018,
         shape: "shard",
       });
     }
     this.startLoop();
   }
 
-  spawnCalmSparkles(x, y, count = 18) {
+  spawnCalmSparkles(x, y, count = 16) {
     if (window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches) return;
     this.ensureMounted();
     const palette = ["#e879f9", "#c084fc", "#fbbf24", "#f472b6", "#ffffff"];
     for (let i = 0; i < count; i++) {
       const a = Math.random() * Math.PI * 2;
-      const spd = 1.4 + Math.random() * 3.8;
+      const spd = 1.4 + Math.random() * 3.6;
       this.particles.push({
         x,
         y,
@@ -238,10 +223,10 @@ class BeastFxCanvas {
         vy: Math.sin(a) * spd - 1.8,
         rot: 0,
         vrot: 0.08,
-        size: 2.5 + Math.random() * 4,
+        size: 2.5 + Math.random() * 3.8,
         color: palette[i % palette.length],
         life: 1,
-        decay: 0.018 + Math.random() * 0.014,
+        decay: 0.02 + Math.random() * 0.014,
         shape: "star",
       });
     }
@@ -260,7 +245,6 @@ class BeastFxCanvas {
       const h = window.innerHeight || 844;
       this.ctx.clearRect(0, 0, w, h);
 
-      // Draw glowing claw slashes
       for (let i = this.slashes.length - 1; i >= 0; i--) {
         const s = this.slashes[i];
         const elapsed = now - s.born;
@@ -281,7 +265,6 @@ class BeastFxCanvas {
         const half = s.len * 0.5;
         const curEnd = -half + s.len * swipe;
 
-        // Outer crimson-violet glow
         this.ctx.strokeStyle = "#f43f5e";
         this.ctx.lineWidth = 7 * (1 - t * 0.45);
         this.ctx.lineCap = "round";
@@ -290,7 +273,6 @@ class BeastFxCanvas {
         this.ctx.quadraticCurveTo(0, -10, curEnd, 0);
         this.ctx.stroke();
 
-        // Bright white-gold inner razor core
         this.ctx.strokeStyle = "#fef08a";
         this.ctx.lineWidth = 2.4 * (1 - t * 0.4);
         this.ctx.beginPath();
@@ -301,7 +283,6 @@ class BeastFxCanvas {
         this.ctx.restore();
       }
 
-      // Draw obsidian shards & calm sparkles
       for (let i = this.particles.length - 1; i >= 0; i--) {
         const p = this.particles[i];
         p.x += p.vx;
@@ -347,7 +328,7 @@ class BeastFxCanvas {
   }
 }
 
-function renderMinaSvg() {
+function renderLukaSvg() {
   const ringR = 36;
   const ringC = (2 * Math.PI * ringR).toFixed(1);
   return `
@@ -379,7 +360,7 @@ function renderMinaSvg() {
       <!-- Ethereal Glow Halo -->
       <circle cx="40" cy="42" r="34" fill="url(#spiritAura)" class="spirit-halo"/>
 
-      <!-- Cozy Moonbeam Sleep Cushion & Floating Zzz (only visible while Sleeping!) -->
+      <!-- Cozy Moonbeam Sleep Cushion & Floating Zzz (visible while Sleeping!) -->
       <g class="mina-sleep-pillow">
         <ellipse cx="40" cy="65" rx="22" ry="6" fill="#2e1065" fill-opacity="0.72" stroke="#a855f7" stroke-opacity="0.55" stroke-width="1"/>
       </g>
@@ -389,7 +370,7 @@ function renderMinaSvg() {
         <text class="zzz-3" x="68" y="9" fill="#fbbf24" font-size="8.5" font-weight="800" font-family="sans-serif">z</text>
       </g>
 
-      <!-- Wild Beast Shadow-Flame Mane (only visible in Beast Mode!) -->
+      <!-- Wild Beast Shadow-Flame Mane (visible in Beast Mode!) -->
       <g class="mina-beast-flames">
         <circle cx="40" cy="42" r="37" fill="url(#beastAura)"/>
         <path d="M16 44 C10 30 17 18 24 22 C22 10 34 6 40 13 C47 5 59 10 56 22 C65 18 71 30 64 44 C70 54 62 68 50 64 C44 74 36 74 30 64 C18 68 10 54 16 44 Z"
@@ -413,23 +394,29 @@ function renderMinaSvg() {
         <path d="M31 23 39 7l10 16" fill="#180a30" stroke="#c084fc" stroke-opacity="0.75" stroke-width="1" stroke-linejoin="round"/>
         <path d="M32.5 20.5c5 1 10 1 15 0" stroke="#fbbf24" stroke-width="1.5" stroke-linecap="round"/>
 
-        <!-- Head & Twitching Pointed Ears -->
-        <path class="mina-head" d="M25 32l-2-11 9 6a16 16 0 0 1 16 0l9-6-2 11c2 9-3 16-15 16S23 41 25 32Z" fill="url(#spiritBody)" stroke="#c084fc" stroke-opacity="0.78" stroke-width="1.2" stroke-linejoin="round"/>
-        <path d="M26 24l1.2 4.8 4-2Z" fill="#7c3aed" opacity="0.88"/>
-        <path d="M54 24l-1.2 4.8-4-2Z" fill="#7c3aed" opacity="0.88"/>
+        <!-- Head & Life-Like Twitching Pointed Ears -->
+        <g class="luka-ear-l">
+          <path d="M25 32l-2-11 9 6Z" fill="url(#spiritBody)" stroke="#c084fc" stroke-opacity="0.78" stroke-width="1.2" stroke-linejoin="round"/>
+          <path d="M26 24l1.2 4.8 4-2Z" fill="#7c3aed" opacity="0.88"/>
+        </g>
+        <g class="luka-ear-r">
+          <path d="M55 32l2-11-9 6Z" fill="url(#spiritBody)" stroke="#c084fc" stroke-opacity="0.78" stroke-width="1.2" stroke-linejoin="round"/>
+          <path d="M54 24l-1.2 4.8-4-2Z" fill="#7c3aed" opacity="0.88"/>
+        </g>
+        <path class="mina-head" d="M25 32a16 16 0 0 1 30 0c2 9-3 16-15 16S23 41 25 32Z" fill="url(#spiritBody)" stroke="#c084fc" stroke-opacity="0.78" stroke-width="1.2" stroke-linejoin="round"/>
 
         <!-- Ethereal Body + Cute Little Paws -->
         <path d="M27 46c0 12 4 21 13 24 9-3 13-12 13-24-4 3-22 3-26 0Z" fill="url(#spiritBody)" stroke="#a855f7" stroke-opacity="0.6" stroke-width="1.15"/>
         <ellipse class="mina-paw-l" cx="33" cy="61" rx="4" ry="3" fill="#090512" stroke="#c084fc" stroke-opacity="0.6" stroke-width="1"/>
         <ellipse class="mina-paw-r" cx="47" cy="61" rx="4" ry="3" fill="#090512" stroke="#c084fc" stroke-opacity="0.6" stroke-width="1"/>
 
-        <!-- Rosy Blush Cheeks (visible when purring / giggling!) -->
+        <!-- Rosy Blush Cheeks -->
         <g class="mina-blush">
           <ellipse cx="28" cy="41.5" rx="3.5" ry="1.8" fill="#f472b6" opacity="0.75"/>
           <ellipse cx="52" cy="41.5" rx="3.5" ry="1.8" fill="#f472b6" opacity="0.75"/>
         </g>
 
-        <!-- Emotion 1: Normal / Curious Amber Eyes -->
+        <!-- Emotion 1: Normal / Curious Amber Eyes (with natural periodic blink!) -->
         <g class="spirit-eyes spirit-eyes-open">
           <ellipse cx="33.5" cy="36.5" rx="3.8" ry="3" fill="#fbbf24"/>
           <ellipse cx="46.5" cy="36.5" rx="3.8" ry="3" fill="#fbbf24"/>
@@ -503,13 +490,16 @@ export class BlackCatSpirit {
     this.oracleResult = null;
     this.chatReply = null;
 
-    // Real-cat roaming & 10-second catch state
+    // Velocity-eased real-cat roaming & 10-second catch state
     this.currentX = 40;
     this.currentY = 200;
     this.targetX = 40;
     this.targetY = 200;
+    this.vx = 0;
+    this.vy = 0;
+    this.tiltDeg = 0;
     this.facingFlip = 1;
-    this.caughtUntil = 0; // timestamp ms until Mina resumes roaming (10s after last touch!)
+    this.caughtUntil = 0;
     this.nextRoamPickAt = 0;
     this.isMovingToWaypoint = false;
     this.pointerX = 0;
@@ -517,6 +507,7 @@ export class BlackCatSpirit {
     this.lastRenderX = null;
     this.lastRenderY = null;
     this.lastRenderFlip = null;
+    this.lastRenderTilt = null;
     this.isCoarsePointer =
       typeof window !== "undefined" && Boolean(window.matchMedia?.("(pointer: coarse)")?.matches);
     this.rafId = null;
@@ -541,14 +532,14 @@ export class BlackCatSpirit {
     this.speechVisible = false;
     this.speechInteracted = false;
     this.ignoredCount = 0;
-    this.emotion = "friendly"; // friendly | purring | giggle | comfort | bothering | grabbed | beast
+    this.emotion = "friendly";
     this.memory = { recentIds: [], turnCount: 0 };
     this.activeSpeechDecision = null;
     this.lastActivityX = 0;
     this.lastActivityY = 0;
 
     // 1-Minute Ignore Wild Witch-Beast Rampage state
-    this.lastMinaTouchAt = Date.now();
+    this.lastTouchAt = Date.now();
     this.beastWatchInterval = null;
     this.beastWarningShown = false;
     this.beastMode = false;
@@ -572,7 +563,7 @@ export class BlackCatSpirit {
   }
 
   isMuted() {
-    return isMinaSleepingState(this.store.state);
+    return isLukaSleepingState(this.store.state);
   }
 
   isSleeping() {
@@ -583,8 +574,8 @@ export class BlackCatSpirit {
     return this.open || this.pointerDown || this.isSleeping() || now < this.caughtUntil;
   }
 
-  markMinaTouched() {
-    this.lastMinaTouchAt = Date.now();
+  markTouched() {
+    this.lastTouchAt = Date.now();
     this.beastWarningShown = false;
   }
 
@@ -598,20 +589,20 @@ export class BlackCatSpirit {
     this.targetX = this.currentX;
     this.targetY = this.currentY;
     this.nextRoamPickAt = Date.now() + 2600;
-    this.lastMinaTouchAt = Date.now();
+    this.lastTouchAt = Date.now();
 
     this.host.innerHTML = `
       <div class="cat-spirit-dock" id="catSpiritDock">
         <div class="spirit-hearts" id="spiritHearts" aria-hidden="true"></div>
         <div class="spirit-speech hidden" id="spiritSpeech" role="status" aria-live="polite"></div>
         <button type="button" class="cat-spirit-btn" id="catSpiritBtn"
-          aria-label="Mina the Black Cat — rub to pet, double-tap for menu, hold 1 second to move"
+          aria-label="Luka the Black Cat — rub to pet, double-tap for menu, hold 1 second to move"
           aria-expanded="false">
-          ${renderMinaSvg()}
+          ${renderLukaSvg()}
           <span class="spirit-pulse-dot" aria-hidden="true"></span>
         </button>
       </div>
-      <div class="spirit-popover hidden" id="spiritPopover" role="dialog" aria-label="Mina Familiar Menu"></div>
+      <div class="spirit-popover hidden" id="spiritPopover" role="dialog" aria-label="Luka Familiar Menu"></div>
     `;
 
     this.dockEl = this.host.querySelector("#catSpiritDock");
@@ -649,7 +640,8 @@ export class BlackCatSpirit {
         "mina-bothering",
         "mina-grabbed",
         "mina-beast",
-        "mina-sleeping"
+        "mina-sleeping",
+        "luka-stretching"
       );
       if (
         nextEmotion === "purring" ||
@@ -680,17 +672,23 @@ export class BlackCatSpirit {
     this.store.setMinaMuted(next);
     if (next) {
       this.isMovingToWaypoint = false;
+      this.vx = 0;
+      this.vy = 0;
+      this.tiltDeg = 0;
       this.ignoredCount = 0;
-      this.markMinaTouched();
+      this.markTouched();
       this.hideSpeech();
       this.dockEl?.classList.remove("mina-roaming", "mina-caught");
       this.setEmotion("sleeping", 0);
+      this.updatePositionTransform();
     } else {
-      this.markMinaTouched();
-      this.catchMina();
+      this.markTouched();
+      this.catchLuka();
       this.setEmotion("giggle", 3200);
+      this.dockEl?.classList.add("luka-stretching");
+      setTimeout(() => this.dockEl?.classList.remove("luka-stretching"), 950);
       this.celebrate();
-      this.speak("*big cat stretch* Good morning, bestie! Mina's awake and ready to slay! 🐾✨", {
+      this.speak("*big cat stretch* Good morning, bestie! Luka's awake and ready to slay! 🐾✨", {
         duration: 4800,
         trackIgnore: false,
       });
@@ -705,19 +703,17 @@ export class BlackCatSpirit {
       if (
         typeof document === "undefined" ||
         document.visibilityState === "hidden" ||
-        this.isMuted() ||
+        this.isSleeping() ||
         this.open
       ) {
-        // Don't unfairly count time while tab is hidden or Mina is muted/open
-        this.lastMinaTouchAt = Date.now();
+        this.lastTouchAt = Date.now();
         return;
       }
 
       const now = Date.now();
-      const ignoredMs = now - this.lastMinaTouchAt;
+      const ignoredMs = now - this.lastTouchAt;
 
       if (this.beastMode) {
-        // Keep growing larger and larger as rampage continues!
         this.updateBeastScale();
         return;
       }
@@ -725,7 +721,7 @@ export class BlackCatSpirit {
       if (ignoredMs >= BEAST_WARNING_MS && !this.beastWarningShown) {
         this.beastWarningShown = true;
         this.setEmotion("bothering", 0);
-        this.speak("15 seconds left!! Ignore Mina for 1 full minute and I'm turning into a GIANT WILD BEAST!! 😼🔥", {
+        this.speak("15 seconds left!! Ignore Luka for 1 full minute and I'm turning into a GIANT WILD BEAST!! 😼🔥", {
           showPetCta: true,
           duration: 9000,
           trackIgnore: false,
@@ -758,13 +754,12 @@ export class BlackCatSpirit {
     this.updateBeastScale();
     this.mountBeastUi();
 
-    this.speak(generateMinaBeastLine(0), {
+    this.speak(generateLukaBeastLine(0), {
       showPetCta: true,
       duration: 7500,
       trackIgnore: false,
     });
 
-    // Immediate first pounce after 900ms, then every 2.4s!
     clearInterval(this.beastRampageTimer);
     setTimeout(() => {
       if (this.beastMode) this.executeBeastPounce();
@@ -788,7 +783,7 @@ export class BlackCatSpirit {
     if (!this.beastBannerEl) {
       const b = document.createElement("div");
       b.className = "beast-banner";
-      b.id = "minaBeastBanner";
+      b.id = "lukaBeastBanner";
       b.setAttribute("role", "alert");
       document.body.append(b);
       this.beastBannerEl = b;
@@ -802,8 +797,8 @@ export class BlackCatSpirit {
     this.beastBannerEl.innerHTML = `
       <div class="beast-banner-row">
         <div class="beast-banner-text">
-          <strong>🔥 MINA WENT WILD!</strong>
-          <span>Rub Mina or tap Pet (${this.beastPets}/${BEAST_PETS_TO_CALM}) to calm her &amp; restore cards!</span>
+          <strong>🔥 LUKA WENT WILD!</strong>
+          <span>Rub Luka or tap Pet (${this.beastPets}/${BEAST_PETS_TO_CALM}) to calm him &amp; restore cards!</span>
         </div>
         <div class="beast-banner-actions">
           <button type="button" class="btn small primary" data-beast-pet>🐾 Pet (${this.beastPets}/${BEAST_PETS_TO_CALM})</button>
@@ -813,7 +808,7 @@ export class BlackCatSpirit {
       <div class="beast-calm-bar"><div class="beast-calm-fill" style="width:${pct}%"></div></div>
     `;
     this.beastBannerEl.querySelector("[data-beast-pet]")?.addEventListener("click", () => {
-      this.petMina();
+      this.petLuka();
     });
     this.beastBannerEl.querySelector("[data-beast-refresh]")?.addEventListener("click", () => {
       window.location.reload();
@@ -831,7 +826,6 @@ export class BlackCatSpirit {
       return rect.width > 60 && rect.height > 40 && rect.bottom > 40 && rect.top < window.innerHeight - 20;
     });
     if (!candidates.length) return null;
-    // Prefer leaf-ish cards first so destruction looks dramatic and progressive!
     return candidates[Math.floor(Math.random() * candidates.length)];
   }
 
@@ -841,14 +835,13 @@ export class BlackCatSpirit {
     const victim = this.pickBeastVictim();
 
     if (!victim) {
-      // Everything visible is eaten — prowl triumphantly in the center!
       const w = window.innerWidth || 390;
       const h = window.innerHeight || 844;
       this.targetX = w * 0.5 - 33 + (Math.random() - 0.5) * 90;
       this.targetY = h * 0.45 - 33 + (Math.random() - 0.5) * 70;
       this.facingFlip = this.targetX < this.currentX ? -1 : 1;
       this.isMovingToWaypoint = true;
-      this.speak("I ATE EVERYTHING!! Rub my head to calm me down and I'll spit it all back! 😈🐾", {
+      this.speak("LUKA ATE EVERYTHING!! Rub my head to calm me down and I'll spit it all back! 😈🐾", {
         showPetCta: true,
         duration: 6000,
         trackIgnore: false,
@@ -860,7 +853,6 @@ export class BlackCatSpirit {
     const cx = rect.left + rect.width * 0.5;
     const cy = rect.top + rect.height * 0.5;
 
-    // Pounce straight onto the victim card!
     this.facingFlip = cx - 33 < this.currentX ? -1 : 1;
     this.targetX = Math.max(12, Math.min(window.innerWidth - 78, cx - 33));
     this.targetY = Math.max(66, Math.min(window.innerHeight - 96, cy - 33));
@@ -870,7 +862,6 @@ export class BlackCatSpirit {
     void this.dockEl?.offsetWidth;
     this.dockEl?.classList.add("mina-chomp");
 
-    // 320ms after lunge starts -> SLASH, CRACK, SHAKE, then EAT!
     setTimeout(() => {
       if (!this.beastMode) return;
       const r2 = victim.getBoundingClientRect();
@@ -880,7 +871,6 @@ export class BlackCatSpirit {
       this.fxCanvas.spawnClawSlash(hitX, hitY, r2.width);
       playBeastChompSound(this.store.state.profile?.notifications?.sound !== false);
 
-      // Brief 220ms GPU micro-shake
       if (!window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches) {
         document.body.classList.remove("beast-shake");
         void document.body.offsetWidth;
@@ -888,16 +878,14 @@ export class BlackCatSpirit {
         setTimeout(() => document.body.classList.remove("beast-shake"), 240);
       }
 
-      // Stage 1: Crack the UI component visually
       victim.classList.add("mina-cracked");
       this.eatenElements.add(victim);
 
-      // Stage 2: Chomp & eat it into Mina's jaws!
       setTimeout(() => {
         if (!this.beastMode) return;
         victim.classList.add("mina-eaten");
         this.beastEatStep += 1;
-        this.speak(generateMinaBeastLine(this.beastEatStep), {
+        this.speak(generateLukaBeastLine(this.beastEatStep), {
           showPetCta: true,
           duration: 5000,
           trackIgnore: false,
@@ -911,23 +899,20 @@ export class BlackCatSpirit {
     this.beastRampageTimer = null;
     this.beastMode = false;
     this.beastPets = 0;
-    this.markMinaTouched();
-    this.catchMina();
+    this.markTouched();
+    this.catchLuka();
     this.dockEl?.style.setProperty("--beast-scale", "1");
     this.dockEl?.classList.remove("mina-chomp");
     this.setEmotion("purring", 5500);
 
-    // Remove Beast vignette & rescue banner
     this.vignetteEl?.remove();
     this.vignetteEl = null;
     this.beastBannerEl?.remove();
     this.beastBannerEl = null;
 
-    // Celebration sparkles around Mina
-    this.fxCanvas.spawnCalmSparkles(this.currentX + 33, this.currentY + 33, 26);
+    this.fxCanvas.spawnCalmSparkles(this.currentX + 33, this.currentY + 33, 24);
     this.spawnHearts();
 
-    // Magically restore EVERY cracked/eaten UI component with a staggered spring cascade!
     const allDamaged = new Set([
       ...this.eatenElements,
       ...document.querySelectorAll(".mina-cracked, .mina-eaten"),
@@ -948,10 +933,9 @@ export class BlackCatSpirit {
     }
     this.eatenElements.clear();
 
-    // Reward affection + happy purr!
     this.store.petMina();
     this.celebrate();
-    this.speak(generateMinaBeastCalmLine(BEAST_PETS_TO_CALM, BEAST_PETS_TO_CALM), {
+    this.speak(generateLukaBeastCalmLine(BEAST_PETS_TO_CALM, BEAST_PETS_TO_CALM), {
       duration: 6500,
       trackIgnore: false,
     });
@@ -960,10 +944,13 @@ export class BlackCatSpirit {
 
   /* -------------------- Catch & 10-Second Calm Stay ----------------------- */
 
-  catchMina() {
-    this.markMinaTouched();
+  catchLuka() {
+    this.markTouched();
     this.caughtUntil = Date.now() + CAUGHT_STAY_MS;
     this.isMovingToWaypoint = false;
+    this.vx = 0;
+    this.vy = 0;
+    this.tiltDeg = 0;
     this.targetX = this.currentX;
     this.targetY = this.currentY;
     this.dockEl?.classList.remove("mina-roaming");
@@ -1014,35 +1001,50 @@ export class BlackCatSpirit {
             if (dist < 6) {
               this.currentX = this.targetX;
               this.currentY = this.targetY;
+              this.vx = 0;
+              this.vy = 0;
+              this.tiltDeg = 0;
               this.isMovingToWaypoint = false;
             } else {
-              const step = Math.min(dist, 6.2);
+              const step = Math.min(dist, 6.4);
               this.currentX += (dx / dist) * step;
               this.currentY += (dy / dist) * step;
+              this.tiltDeg = Math.max(-7, Math.min(7, (dx / dist) * 6));
             }
           }
         } else if (this.isSleeping()) {
-          // Sleeping peacefully — zero roaming CPU work!
           return;
         } else if (this.isCaughtNow(now)) {
           this.dockEl?.classList.remove("mina-roaming");
           this.dockEl?.classList.add("mina-caught");
+          this.tiltDeg *= 0.82;
+          if (Math.abs(this.tiltDeg) < 0.1) this.tiltDeg = 0;
         } else if (!reduced) {
           this.dockEl?.classList.remove("mina-caught");
           if (this.isMovingToWaypoint) {
             const dx = this.targetX - this.currentX;
             const dy = this.targetY - this.currentY;
             const dist = Math.hypot(dx, dy);
-            if (dist < 4) {
+            if (dist < 3.5) {
               this.currentX = this.targetX;
               this.currentY = this.targetY;
+              this.vx = 0;
+              this.vy = 0;
+              this.tiltDeg = 0;
               this.isMovingToWaypoint = false;
               this.dockEl?.classList.remove("mina-roaming");
-              this.nextRoamPickAt = now + 2000 + Math.random() * 2200;
+              this.nextRoamPickAt = now + 2200 + Math.random() * 2400;
             } else {
-              const step = Math.min(dist, this.emotion === "bothering" ? 3.2 : 2.1);
-              this.currentX += (dx / dist) * step;
-              this.currentY += (dy / dist) * step;
+              // Smooth ease-in/out velocity interpolation for butter-smooth cat prowl!
+              const maxSpeed = this.emotion === "bothering" ? 3.2 : 2.15;
+              const desiredSpeed = Math.min(maxSpeed, Math.max(0.65, dist * 0.06));
+              const desiredVx = (dx / dist) * desiredSpeed;
+              const desiredVy = (dy / dist) * desiredSpeed;
+              this.vx += (desiredVx - this.vx) * 0.14;
+              this.vy += (desiredVy - this.vy) * 0.14;
+              this.currentX += this.vx;
+              this.currentY += this.vy;
+              this.tiltDeg = Math.max(-5, Math.min(5, this.vx * 1.9));
             }
           } else if (now >= this.nextRoamPickAt) {
             this.pickNextRoamWaypoint();
@@ -1051,7 +1053,6 @@ export class BlackCatSpirit {
         this.updatePositionTransform();
       }
 
-      // Eye pupils follow mouse pointer on desktop only (saves per-frame work on touch phones!)
       if (!reduced && !this.isCoarsePointer && this.dockEl && this.emotion === "friendly") {
         const pupils = this.dockEl.querySelector(".spirit-pupils");
         if (pupils && this.pointerX) {
@@ -1071,15 +1072,20 @@ export class BlackCatSpirit {
     if (!this.dockEl) return;
     const rx = Math.round(this.currentX * 10) / 10;
     const ry = Math.round(this.currentY * 10) / 10;
+    const rt = Math.round(this.tiltDeg * 10) / 10;
     if (rx !== this.lastRenderX || ry !== this.lastRenderY) {
       this.lastRenderX = rx;
       this.lastRenderY = ry;
       this.dockEl.style.transform = `translate3d(${rx}px, ${ry}px, 0)`;
     }
-    if (this.facingFlip !== this.lastRenderFlip) {
+    if (this.facingFlip !== this.lastRenderFlip || rt !== this.lastRenderTilt) {
       this.lastRenderFlip = this.facingFlip;
+      this.lastRenderTilt = rt;
       const svg = this.dockEl.querySelector(".spirit-svg");
-      if (svg) svg.style.setProperty("--mina-flip", String(this.facingFlip));
+      if (svg) {
+        svg.style.setProperty("--mina-flip", String(this.facingFlip));
+        svg.style.setProperty("--luka-tilt", `${rt}deg`);
+      }
     }
   }
 
@@ -1098,7 +1104,7 @@ export class BlackCatSpirit {
   onUserIdleFor4Sec() {
     if (
       this.beastMode ||
-      this.isMuted() ||
+      this.isSleeping() ||
       this.open ||
       this.speechVisible ||
       this.pointerDown ||
@@ -1113,10 +1119,10 @@ export class BlackCatSpirit {
       return;
     }
 
-    const thought = generateMinaIdleThought(this.store.state, this.store.ui, this.memory, new Date());
+    const thought = generateLukaIdleThought(this.store.state, this.store.ui, this.memory, new Date());
     if (thought.id) {
       this.memory.recentIds.push(thought.id);
-      if (this.memory.recentIds.length > 8) this.memory.recentIds.shift();
+      if (this.memory.recentIds.length > 10) this.memory.recentIds.shift();
     }
     this.memory.turnCount += 1;
 
@@ -1131,15 +1137,14 @@ export class BlackCatSpirit {
   enterBotherMode() {
     if (this.beastMode) return;
     this.setEmotion("bothering", 0);
-    this.speak(generateMinaBotherLine(this.ignoredCount), {
+    this.speak(generateLukaBotherLine(this.ignoredCount), {
       showPetCta: true,
       duration: 8500,
       trackIgnore: true,
     });
   }
 
-  petMina({ quietBurst = false } = {}) {
-    // Handle petting during Wild Beast Rampage!
+  petLuka({ quietBurst = false } = {}) {
     if (this.beastMode) {
       this.beastPets += 1;
       this.beastPauseUntil = Date.now() + 2100;
@@ -1150,7 +1155,7 @@ export class BlackCatSpirit {
       if (this.beastPets >= BEAST_PETS_TO_CALM) {
         this.calmBeast();
       } else if (!quietBurst) {
-        this.speak(generateMinaBeastCalmLine(this.beastPets, BEAST_PETS_TO_CALM), {
+        this.speak(generateLukaBeastCalmLine(this.beastPets, BEAST_PETS_TO_CALM), {
           showPetCta: true,
           duration: 4500,
           trackIgnore: false,
@@ -1159,12 +1164,11 @@ export class BlackCatSpirit {
       return;
     }
 
-    // If Mina is curled up sleeping, gentle pet gives a cozy purr without waking her!
     if (this.isSleeping()) {
-      this.markMinaTouched();
+      this.markTouched();
       this.spawnHearts();
       if (!quietBurst) {
-        this.speak("Zzz… mrrp~ 💜 (double-tap Mina → Wake to wake me up!)", {
+        this.speak("Zzz… mrrp~ 💜 (double-tap Luka → Wake to wake me up!)", {
           duration: 3200,
           trackIgnore: false,
           forceWhileSleeping: true,
@@ -1173,7 +1177,7 @@ export class BlackCatSpirit {
       return;
     }
 
-    this.catchMina();
+    this.catchLuka();
     const wasBothering = this.emotion === "bothering";
     this.ignoredCount = 0;
     this.speechInteracted = true;
@@ -1184,7 +1188,7 @@ export class BlackCatSpirit {
 
     const affection = this.store.petMina();
     this.celebrate();
-    const reply = generateMinaPetResponse(affection);
+    const reply = generateLukaPetResponse(affection);
     this.speak(wasBothering ? reply : `${reply} (♥ ${affection})`, {
       duration: 5500,
       trackIgnore: false,
@@ -1234,10 +1238,9 @@ export class BlackCatSpirit {
       this.dockEl?.classList.remove("mina-holding");
     };
 
-    // POINTER DOWN ON MINA -> Catch immediately (10s stay) + start 1-second hold timer
     this.btnEl?.addEventListener("pointerdown", (e) => {
       e.preventDefault();
-      if (!this.beastMode) this.catchMina();
+      if (!this.beastMode) this.catchLuka();
       this.pointerDown = true;
       this.pointerStartX = e.clientX;
       this.pointerStartY = e.clientY;
@@ -1246,7 +1249,6 @@ export class BlackCatSpirit {
       this.rubbedDuringGesture = false;
       this.btnEl.setPointerCapture?.(e.pointerId);
 
-      // Don't unlock hold-move while Wild Beast is rampaging — rubbing/tapping pets her!
       if (!this.beastMode) {
         this.dockEl?.classList.remove("mina-holding");
         void this.dockEl?.offsetWidth;
@@ -1258,17 +1260,14 @@ export class BlackCatSpirit {
           this.moveUnlocked = true;
           this.dockEl?.classList.remove("mina-holding");
           this.setEmotion("grabbed", 0);
-          this.speak("Picked up! Drag me anywhere on screen! 🐾", { duration: 2800, trackIgnore: false });
+          this.speak("Picked up! Drag Luka anywhere on screen! 🐾", { duration: 2800, trackIgnore: false, forceWhileSleeping: this.isSleeping() });
         }, HOLD_TO_MOVE_MS);
       }
     });
 
-    // POINTER MOVE ON MINA:
-    // - If 1s hold unlocked -> MOVE Mina smoothly everywhere!
-    // - If dragging WITHOUT holding 1s -> PET Mina (also calms Wild Beast!)
     this.btnEl?.addEventListener("pointermove", (e) => {
       if (!this.pointerDown) return;
-      if (!this.beastMode) this.catchMina();
+      if (!this.beastMode) this.catchLuka();
 
       if (this.moveUnlocked) {
         const w = window.innerWidth;
@@ -1280,11 +1279,11 @@ export class BlackCatSpirit {
         this.currentY = ny;
         this.targetX = nx;
         this.targetY = ny;
+        this.tiltDeg = 0;
         this.updatePositionTransform();
         return;
       }
 
-      // Dragged before 1 second elapsed -> PETTING MINA!
       const dist = Math.hypot(e.clientX - this.pointerStartX, e.clientY - this.pointerStartY);
       if (dist >= 10) {
         cancelHoldVisual();
@@ -1292,10 +1291,10 @@ export class BlackCatSpirit {
         if (!this.rubbedDuringGesture) {
           this.rubbedDuringGesture = true;
           this.lastPetBurstAt = now;
-          this.petMina({ quietBurst: false });
+          this.petLuka({ quietBurst: false });
         } else if (now - this.lastPetBurstAt > 360) {
           this.lastPetBurstAt = now;
-          this.petMina({ quietBurst: !this.beastMode });
+          this.petLuka({ quietBurst: !this.beastMode });
         }
       }
     });
@@ -1306,14 +1305,11 @@ export class BlackCatSpirit {
       cancelHoldVisual();
 
       if (this.beastMode) {
-        if (!this.rubbedDuringGesture) {
-          // Even tapping Wild Beast counts as a calming pet!
-          this.petMina();
-        }
+        if (!this.rubbedDuringGesture) this.petLuka();
         return;
       }
 
-      this.catchMina();
+      this.catchLuka();
 
       const elapsed = Date.now() - this.pointerDownAt;
       const dist = Math.hypot(
@@ -1327,7 +1323,7 @@ export class BlackCatSpirit {
         this.speak(
           this.isSleeping()
             ? "Zzz… cozy new spot to nap! 🌙"
-            : "Comfy spot! I'll chill right here for 10 seconds! 🐾",
+            : "Comfy spot! Luka will chill right here for 10 seconds! 🐾",
           { duration: 3200, trackIgnore: false, forceWhileSleeping: this.isSleeping() }
         );
         return;
@@ -1337,7 +1333,7 @@ export class BlackCatSpirit {
 
       const now = Date.now();
       const isDouble = now - this.lastTapMs <= DOUBLE_TAP_MS;
-      const gesture = classifyMinaGesture({
+      const gesture = classifyLukaGesture({
         elapsedMs: elapsed,
         moveDistPx: dist,
         isSecondTapWithinWindow: isDouble,
@@ -1353,17 +1349,17 @@ export class BlackCatSpirit {
         this.singleTapHintTimer = setTimeout(() => {
           if (this.open || this.pointerDown || this.beastMode) return;
           if (this.isSleeping()) {
-            this.speak("Zzz… Mina is sleeping peacefully! Double-tap → Wake anytime. 💤", {
+            this.speak("Zzz… Luka is sleeping peacefully! Double-tap → Wake anytime. 💤", {
               duration: 3600,
               trackIgnore: false,
               forceWhileSleeping: true,
             });
           } else if (this.emotion === "bothering") {
-            this.petMina();
+            this.petLuka();
           } else {
             this.setEmotion("giggle", 3000);
             this.celebrate();
-            this.speak("Hehe you caught me! Rub to pet, double-tap for menu, or hold 1s to move! 🐾", {
+            this.speak("Hehe you caught Luka! Rub to pet, double-tap for menu, or hold 1s to move! 🐾", {
               duration: 5000,
               trackIgnore: false,
             });
@@ -1379,19 +1375,18 @@ export class BlackCatSpirit {
       cancelHoldVisual();
     });
 
-    // Keyboard accessibility (Enter -> Menu or Calm Beast, p -> Pet)
     this.btnEl?.addEventListener("keydown", (e) => {
       if (e.key === "Enter" || e.key === " ") {
         e.preventDefault();
         if (this.beastMode) {
-          this.petMina();
+          this.petLuka();
         } else {
-          this.catchMina();
+          this.catchLuka();
           this.toggleOpen();
         }
       } else if (e.key.toLowerCase() === "p") {
         e.preventDefault();
-        this.petMina();
+        this.petLuka();
       }
     });
 
@@ -1447,7 +1442,7 @@ export class BlackCatSpirit {
     if (this.prevPage && ui.page !== this.prevPage) {
       this.prevPage = ui.page;
       const lines = PAGE_LINES[ui.page];
-      if (lines && !this.isMuted() && !this.open && this.emotion !== "bothering") {
+      if (lines && !this.isSleeping() && !this.open && this.emotion !== "bothering") {
         this.setEmotion("giggle", 3000);
         this.speak(pickRandom(lines), { duration: 4800, trackIgnore: false });
       }
@@ -1458,7 +1453,7 @@ export class BlackCatSpirit {
       this.setEmotion("giggle", 4000);
       this.celebrate();
       if (sum.total > 0 && sum.percent === 100) {
-        this.speak("100% DONE!! Unstoppable witch energy — Mina knew you'd never give up! 👑✨", {
+        this.speak("100% DONE!! Unstoppable witch energy — Luka knew you'd never give up! 👑✨", {
           duration: 7000,
           trackIgnore: false,
         });
@@ -1478,7 +1473,7 @@ export class BlackCatSpirit {
       this.ignoredCount = 0;
       if (/(Sad|Stressed|Tired)/.test(sum.mood)) {
         this.setEmotion("comfort", 7000);
-        this.speak("Come here, bestie — stormy nights always pass and Mina's never leaving your side. 💜", {
+        this.speak("Come here, bestie — stormy nights always pass and Luka's never leaving your side. 💜", {
           duration: 7500,
           trackIgnore: false,
         });
@@ -1496,7 +1491,7 @@ export class BlackCatSpirit {
       const latest = s.transactions[s.transactions.length - 1];
       if (latest?.type === "expense") {
         this.setEmotion("giggle", 3500);
-        this.speak("Ooh, spending LKR? My crystal ball saw that — still proud you tracked it! 😼💸", {
+        this.speak("Ooh, spending LKR? Luka's crystal ball saw that — still proud you tracked it! 😼💸", {
           duration: 5200,
           trackIgnore: false,
         });
@@ -1540,21 +1535,21 @@ export class BlackCatSpirit {
     this.speechEl.classList.toggle("bother-bubble", this.emotion === "bothering" || this.beastMode);
 
     const titleLabel = this.beastMode
-      ? "🔥 WILD BEAST MINA!!"
+      ? "🔥 WILD BEAST LUKA!!"
       : this.isSleeping()
-        ? "💤 Mina (sleeping)"
+        ? "💤 Luka (sleeping)"
         : this.emotion === "bothering"
-          ? "😼 Mina wants pets!"
+          ? "😼 Luka wants pets!"
           : this.emotion === "purring"
-            ? "💜 Mina (purring)"
-            : "✦ Mina";
+            ? "💜 Luka (purring)"
+            : "✦ Luka";
 
     this.speechEl.innerHTML = `
       <div class="spirit-speech-top">
         <span class="xs ${this.beastMode ? "text-danger" : this.emotion === "bothering" ? "text-warn" : "text-accent"}" style="font-weight:700">
           ${titleLabel}
         </span>
-        <button type="button" class="spirit-speech-x" data-speech-dismiss aria-label="Dismiss Mina">×</button>
+        <button type="button" class="spirit-speech-x" data-speech-dismiss aria-label="Dismiss Luka">×</button>
       </div>
       <div class="spirit-speech-text">${esc(text)}</div>
       ${
@@ -1563,7 +1558,7 @@ export class BlackCatSpirit {
               ${
                 showPetCta || this.emotion === "bothering" || this.beastMode
                   ? `<button type="button" class="spirit-speech-cta pet-cta" data-speech-pet style="flex:1">🐾 ${
-                      this.beastMode ? `Calm (${this.beastPets}/${BEAST_PETS_TO_CALM})` : "Pet Mina"
+                      this.beastMode ? `Calm (${this.beastPets}/${BEAST_PETS_TO_CALM})` : "Pet Luka"
                     }</button>`
                   : ""
               }
@@ -1583,18 +1578,18 @@ export class BlackCatSpirit {
     this.speechEl.querySelector("[data-speech-dismiss]")?.addEventListener("click", (e) => {
       e.stopPropagation();
       this.speechInteracted = true;
-      if (!this.beastMode) this.markMinaTouched();
+      if (!this.beastMode) this.markTouched();
       this.hideSpeech();
       this.armIdleTimer(8000);
     });
     this.speechEl.querySelector("[data-speech-pet]")?.addEventListener("click", (e) => {
       e.stopPropagation();
-      this.petMina();
+      this.petLuka();
     });
     this.speechEl.querySelector("[data-speech-act]")?.addEventListener("click", (e) => {
       e.stopPropagation();
       this.speechInteracted = true;
-      this.markMinaTouched();
+      this.markTouched();
       this.ignoredCount = 0;
       const d = this.activeSpeechDecision;
       this.hideSpeech();
@@ -1637,7 +1632,7 @@ export class BlackCatSpirit {
     this.btnEl?.setAttribute("aria-expanded", this.open ? "true" : "false");
     if (!this.popoverEl) return;
     if (this.open) {
-      this.catchMina();
+      this.catchLuka();
       this.hideSpeech();
       this.ignoredCount = 0;
       if (!this.beastMode && !this.isSleeping()) this.setEmotion("friendly", 0);
@@ -1648,7 +1643,7 @@ export class BlackCatSpirit {
     } else {
       this.popoverEl.classList.add("hidden");
       if (this.isSleeping()) this.setEmotion("sleeping", 0);
-      else if (!this.beastMode) this.catchMina();
+      else if (!this.beastMode) this.catchLuka();
       this.armIdleTimer(IDLE_TALK_MS);
     }
   }
@@ -1690,7 +1685,7 @@ export class BlackCatSpirit {
 
     this.oracleResult = candidates.length
       ? pickRandom(candidates)
-      : { label: "Take a cute 10-minute break — you earned it! 💜", kind: "Mina's pick" };
+      : { label: "Take a cute 10-minute break — you earned it! 💜", kind: "Luka's pick" };
     this.setEmotion("giggle", 3000);
     this.celebrate();
     this.renderPopover();
@@ -1729,36 +1724,43 @@ export class BlackCatSpirit {
     if (!this.popoverEl) return;
     const decision = decideNextAction(this.store.state, this.store.ui);
     const affection = this.store.state.profile?.mina?.affection || 3;
-    const muted = this.isMuted();
+    const sleeping = this.isSleeping();
 
     this.popoverEl.innerHTML = `
       <div class="spirit-panel-head">
         <div class="actions" style="gap:6px">
           ${icon("Sparkle", 15)}
-          <strong>Mina</strong>
-          <span class="badge tabular" title="Mina's affection">♥ ${affection}</span>
+          <strong>Luka</strong>
+          <span class="badge tabular" title="Luka's affection">♥ ${affection}</span>
         </div>
         <div class="actions" style="gap:4px">
           <button type="button" class="btn small" data-spirit-pet>🐾 Pet</button>
-          <button type="button" class="btn small ghost" data-spirit-mute>${muted ? "☀️ Wake" : "🌙 Sleep"}</button>
-          <button type="button" class="btn small ghost" data-spirit-close aria-label="Close Mina menu">${icon("Close", 14)}</button>
+          <button type="button" class="btn small ghost" data-spirit-mute>${sleeping ? "☀️ Wake" : "🌙 Sleep"}</button>
+          <button type="button" class="btn small ghost" data-spirit-close aria-label="Close Luka menu">${icon("Close", 14)}</button>
         </div>
       </div>
 
       <div class="xs muted" style="margin-bottom:8px">
-        Rub Mina to pet · Hold 1s &amp; drag to move · Double-tap for menu · Ignore 1m = Wild Beast!
+        Rub Luka to pet · Hold 1s &amp; drag to move · Double-tap for menu · Ignore 1m = Wild Beast!
       </div>
 
-      <form id="askMinaForm" class="actions" style="margin-bottom:10px;gap:6px">
-        <input id="askMinaInput" class="field" style="flex:1;min-height:36px;padding:6px 10px" placeholder="Ask Mina (joke, stuck, budget, plan)…" maxlength="160">
+      <form id="askLukaForm" class="actions" style="margin-bottom:10px;gap:6px">
+        <input id="askLukaInput" class="field" style="flex:1;min-height:36px;padding:6px 10px" placeholder="Ask Luka (score, next task, budget, joke)…" maxlength="160">
         <button type="submit" class="btn small primary">Ask</button>
       </form>
 
       ${
         this.chatReply
           ? `<div class="inner-tile" style="margin-bottom:10px;border-color:var(--orchid-400)">
-              <div class="xs text-accent" style="font-weight:700">✦ Mina says:</div>
+              <div class="xs text-accent" style="font-weight:700">✦ Luka says:</div>
               <div class="xs" style="margin-top:3px;line-height:1.45">${esc(this.chatReply.reply)}</div>
+              ${
+                this.chatReply.decision
+                  ? `<button type="button" class="btn small primary" data-reply-act style="margin-top:7px">${esc(
+                      this.chatReply.decision.actionLabel
+                    )} →</button>`
+                  : ""
+              }
             </div>`
           : ""
       }
@@ -1775,7 +1777,7 @@ export class BlackCatSpirit {
       ${
         this.oracleResult
           ? `<div class="inner-tile" style="margin-top:8px;border-color:var(--status-warn)">
-              <div class="xs text-warn" style="font-weight:700">✦ Mina's Pick (${esc(this.oracleResult.kind)})</div>
+              <div class="xs text-warn" style="font-weight:700">✦ Luka's Pick (${esc(this.oracleResult.kind)})</div>
               <div class="xs" style="font-weight:600;margin-top:2px">${esc(this.oracleResult.label)}</div>
             </div>`
           : ""
@@ -1795,21 +1797,24 @@ export class BlackCatSpirit {
     this.popoverEl.querySelector("[data-spirit-close]")?.addEventListener("click", () => this.setOpen(false));
     this.popoverEl.querySelector("[data-spirit-pet]")?.addEventListener("click", () => {
       this.setOpen(false);
-      this.petMina();
+      this.petLuka();
     });
     this.popoverEl.querySelector("[data-spirit-mute]")?.addEventListener("click", () => {
       const next = !this.isSleeping();
       this.setSleepMode(next);
       this.setOpen(false);
     });
-    this.popoverEl.querySelector("#askMinaForm")?.addEventListener("submit", (e) => {
+    this.popoverEl.querySelector("#askLukaForm")?.addEventListener("submit", (e) => {
       e.preventDefault();
-      const inp = this.popoverEl.querySelector("#askMinaInput");
-      this.chatReply = askMinaBrain(inp?.value || "", this.store.state, this.store.ui);
+      const inp = this.popoverEl.querySelector("#askLukaInput");
+      this.chatReply = askLukaBrain(inp?.value || "", this.store.state, this.store.ui);
       this.setEmotion("giggle", 3000);
       this.celebrate();
       this.renderPopover();
       this.positionPopover();
+    });
+    this.popoverEl.querySelector("[data-reply-act]")?.addEventListener("click", () => {
+      if (this.chatReply?.decision) this.executeDecision(this.chatReply.decision);
     });
     this.popoverEl.querySelector("[data-spirit-act]")?.addEventListener("click", () => {
       this.executeDecision(decision);

@@ -55,8 +55,8 @@ export function buildNativeNotificationSchedule(state, _ui, now = new Date()) {
 
     list.push({
       id: stableNotifId(`rem:${r.id}`),
-      title: "Mina Reminder Bell! 🐾",
-      body: `Don't make me hiss — time for: ${r.text}`,
+      title: "Luka Reminder Bell! 🐾",
+      body: `Don't make Luka hiss — time for: ${r.text}`,
       channelId: ANDROID_NOTIF_CHANNEL_ID,
       smallIcon: "ic_stat_mina",
       iconColor: "#9333EA",
@@ -65,12 +65,12 @@ export function buildNativeNotificationSchedule(state, _ui, now = new Date()) {
     });
   }
 
-  // 2. Recurring daily friendly Mina nudges (works natively even when app is never opened that day!)
+  // 2. Recurring daily friendly Luka nudges (works natively even when app is never opened that day!)
   if (prefs.hydrationNudges !== false) {
     list.push({
       id: 2027001,
       title: "Hydration Check 💧",
-      body: "Mina says take a sip of water right now — glowing skin & big brain energy!",
+      body: "Luka says take a sip of water right now — glowing skin & big brain energy!",
       channelId: ANDROID_NOTIF_CHANNEL_ID,
       smallIcon: "ic_stat_mina",
       iconColor: "#9333EA",
@@ -83,7 +83,7 @@ export function buildNativeNotificationSchedule(state, _ui, now = new Date()) {
     list.push({
       id: 2027002,
       title: "Protect Your Streaks! 🔥",
-      body: "Check off your daily habits before midnight — Mina believes in you!",
+      body: "Check off your daily habits before midnight — Luka believes in you!",
       channelId: ANDROID_NOTIF_CHANNEL_ID,
       smallIcon: "ic_stat_mina",
       iconColor: "#9333EA",
@@ -166,7 +166,7 @@ export async function scheduleNativeTestNotification(delayMs = 5000) {
       notifications: [
         {
           id: 2027999,
-          title: "Mina Android Device Alarm! 🐾",
+          title: "Luka Android Device Alarm! 🐾",
           body: "Purrfect! Native Android background alarms work even when MY 2027 is closed!",
           channelId: ANDROID_NOTIF_CHANNEL_ID,
           smallIcon: "ic_stat_mina",
@@ -206,7 +206,7 @@ export async function initNativeAndroidShell({ store, timePicker, onNotification
     try {
       await LN.createChannel({
         id: ANDROID_NOTIF_CHANNEL_ID,
-        name: "Mina Reminders & Nudges",
+        name: "Luka Reminders & Nudges",
         description: "Friendly 2027 reminders, hydration checks, streak guards, and check-ins",
         importance: 4,
         visibility: 1,

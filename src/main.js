@@ -344,7 +344,7 @@ function boot() {
       if (act === "add-water") {
         const cur = store.state.days[store.ui.today]?.water || 0;
         store.setWaterCount(cur + 1, store.ui.today);
-        store.notifyToast("Hydration +1 glass! Mina approves 💧");
+        store.notifyToast("Hydration +1 glass! Luka approves 💧");
       } else if (act === "toggle-habit" && target) {
         store.toggleHabit(target, store.ui.today);
       } else if (act === "rem-done" && target) {

@@ -94,7 +94,7 @@ export function renderProfileView(container, store) {
             <div class="card-head-left">
               <span class="card-icon-badge">${icon("Reminders", 17)}</span>
               <div>
-                <h2 class="card-title">Mina Live Notifications</h2>
+                <h2 class="card-title">Luka Live Notifications</h2>
                 <p class="card-sub">Friendly &amp; funny alerts when you miss hydration, streaks, goals, or check-ins</p>
               </div>
             </div>
@@ -102,7 +102,7 @@ export function renderProfileView(container, store) {
 
           <div class="stack-sm">
             ${[
-              ["enabled", "Enable Mina smart live nudges"],
+              ["enabled", "Enable Luka smart live nudges"],
               ["sound", "Play soft crystalline cat-bell chime"],
               ["hydrationNudges", "Funny hydration checks when water lags"],
               ["streakGuard", "Evening habit streak guard (after 6 PM)"],
@@ -270,9 +270,9 @@ export function renderProfileView(container, store) {
           </p>
           <div class="actions">
             <button type="button" class="btn primary" id="exportBackupBtn">Export backup (JSON)</button>
-            <label class="btn" style="cursor:pointer">
+            <label class="btn" style="cursor:pointer;position:relative">
               Import backup
-              <input id="importBackupInput" type="file" accept="application/json" hidden>
+              <input id="importBackupInput" type="file" accept="application/json" class="sr-only">
             </label>
             ${
               ui.hasPreImportBackup
@@ -319,7 +319,7 @@ export function renderProfileView(container, store) {
     }
     if (!el) return;
     if (!cap.supported) {
-      el.textContent = "This browser doesn't support OS notifications — in-app Mina alerts remain active.";
+      el.textContent = "This browser doesn't support OS notifications — in-app Luka alerts remain active.";
     } else if (cap.permission !== "granted") {
       el.textContent = cap.nativeAndroid
         ? "Tap 'Enable Device Alerts' to activate native Android alarms (fires even when MY 2027 is closed!)."
@@ -339,7 +339,7 @@ export function renderProfileView(container, store) {
   container.querySelector("#testMinaNotifBtn")?.addEventListener("click", async () => {
     if (store.state.profile.notifications?.sound !== false) playCatBellChime();
     await fireBrowserNotification(
-      "Mina Live Test! 🐾",
+      "Luka Live Test! 🐾",
       "Meow! Your device notifications are purring smoothly!",
       { kind: "test", actionType: "open", target: "Home" }
     );
@@ -347,8 +347,8 @@ export function renderProfileView(container, store) {
       {
         key: `test:${Date.now()}`,
         kind: "test",
-        title: "Mina Live Test Bell! 🐾",
-        body: "Purrfect! I'll gently poke you with funny reminders whenever you're missing water, streaks, or goals!",
+        title: "Luka Live Test Bell! 🐾",
+        body: "Purrfect! Luka will gently poke you with funny reminders whenever you're missing water, streaks, or goals!",
         actionLabel: "Got it",
         actionType: "dismiss",
       },

@@ -9,7 +9,7 @@
  *     actions (`Mark Done`, `+1h Snooze`, `+1 Glass`, `Open App`) to launch or focus the PWA.
  */
 
-const CACHE_NAME = "my2027-shell-v11";
+const CACHE_NAME = "my2027-shell-v13";
 const FONT_CACHE = "my2027-fonts-v1";
 const IDB_NAME = "my2027_notif_db";
 const IDB_STORE = "kv";
@@ -26,6 +26,7 @@ const APP_SHELL = [
   "./src/main.js",
   "./src/core/store.js",
   "./src/domain/algorithms.js",
+  "./src/domain/intelligence.js",
   "./src/domain/minaBrain.js",
   "./src/domain/schema.js",
   "./src/domain/templates.js",
@@ -133,7 +134,7 @@ function buildDeviceNotifOptions(item) {
   }
 
   return {
-    body: item.body || "Mina has a gentle reminder for you! 🐾",
+    body: item.body || "Luka has a gentle reminder for you! 🐾",
     icon: "./icons/icon-192.png",
     badge: "./icons/icon-192.png",
     tag: item.key || `my2027-${Date.now()}`,
@@ -156,7 +157,7 @@ async function showDeviceNotification(item) {
   if (!self.registration || typeof self.registration.showNotification !== "function") return false;
   try {
     await self.registration.showNotification(
-      item.title || "MY 2027 • Mina 🐾",
+      item.title || "MY 2027 • Luka 🐾",
       buildDeviceNotifOptions(item)
     );
     return true;
@@ -184,8 +185,8 @@ function evaluateBackgroundSchedule(snapshot, now = new Date()) {
       dueItems.push({
         key,
         kind: "reminder",
-        title: "Mina Reminder Bell! 🐾",
-        body: `Don't make me hiss — time for: ${r.text}`,
+        title: "Luka Reminder Bell! 🐾",
+        body: `Don't make Luka hiss — time for: ${r.text}`,
         actionType: "rem-done",
         target: "Reminders",
         targetId: r.id,
@@ -378,8 +379,8 @@ self.addEventListener("message", (event) => {
           await showDeviceNotification({
             key: `bg-test:${Date.now()}`,
             kind: "test",
-            title: "Mina Background Device Alert! 🐾",
-            body: "Purrfect! Even when you're outside MY 2027, Mina's device notifications reach you!",
+            title: "Luka Background Device Alert! 🐾",
+            body: "Purrfect! Even when you're outside MY 2027, Luka's device notifications reach you!",
             actionType: "navigate",
             target: "Home",
             renotify: true,
@@ -412,8 +413,8 @@ self.addEventListener("sync", (event) => {
 
 self.addEventListener("push", (event) => {
   let payload = {
-    title: "MY 2027 • Mina 🐾",
-    body: "Mina has an update for your 2027 rituals!",
+    title: "MY 2027 • Luka 🐾",
+    body: "Luka has an update for your 2027 rituals!",
     kind: "push",
     actionType: "navigate",
     target: "Home",

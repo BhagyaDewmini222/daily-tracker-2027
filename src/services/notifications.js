@@ -281,7 +281,7 @@ export async function scheduleBackgroundTestNotification(delayMs = 5000) {
   }
   setTimeout(() => {
     fireBrowserNotification(
-      "Mina Background Test! 🐾",
+      "Luka Background Test! 🐾",
       "Purrfect! Your device notifications are active and watching over 2027!"
     );
   }, delayMs);
@@ -389,8 +389,8 @@ export function startSchedulers({
           : new Date(rem.at).getTime();
         sentSmartKeys.add(`rem:${rem.id}:${effMs}`);
         fireBrowserNotification(
-          "Mina Reminder Bell! 🐾",
-          `Don't make me hiss — time for: ${rem.text}`,
+          "Luka Reminder Bell! 🐾",
+          `Don't make Luka hiss — time for: ${rem.text}`,
           { kind: "reminder", key: `rem:${rem.id}:${effMs}`, actionType: "rem-done", target: "Reminders", targetId: rem.id }
         );
       }

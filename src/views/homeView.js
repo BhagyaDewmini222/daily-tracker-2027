@@ -18,6 +18,7 @@ import {
   getWeeklyHydration,
   getWeeklyMoodStrip,
 } from "../domain/algorithms.js";
+import { computeFullIntelligenceSnapshot } from "../domain/intelligence.js";
 import { TIMETABLE_TEMPLATES, quoteForDate } from "../domain/templates.js";
 import {
   daysLeftInYear,
@@ -27,7 +28,10 @@ import {
   parseDateKey,
 } from "../utils/date.js";
 import { esc } from "../utils/format.js";
-import { compressImageFile } from "../utils/image.js";
+import {
+  compressImageFile,
+  loadPhotoFromCache,
+} from "../utils/image.js";
 import {
   D1_MOOD_FACES,
   icon,
@@ -126,6 +130,15 @@ export function renderHomeView(container, store) {
   const quote = quoteForDate(ui.selectedDate);
   const catPose = state.profile.catPose || "perched";
   const now = new Date();
+  const intel = computeFullIntelligenceSnapshot(state, ui, now);
+  const topSmart = intel.priorityQueue[0];
+  const mom = intel.momentum;
+  const trendChip =
+    mom.trend === "rising"
+      ? `↗ +${mom.trendDelta}%`
+      : mom.trend === "dip"
+        ? `↘ ${mom.trendDelta}%`
+        : "→ steady";
   const parsedSel = parseDateKey(ui.selectedDate) || now;
   const weekdayLabel = parsedSel.toLocaleDateString(undefined, { weekday: "long" });
   const monthOnly = parsedSel.toLocaleDateString(undefined, { month: "long" });
@@ -325,6 +338,49 @@ export function renderHomeView(container, store) {
         </div>
       </article>
 
+      <!-- Row 1.5: Luka Smart Intelligence & 1-Tap Mobile Command Strip -->
+      <article class="card smart-command-card span-12" id="smartCommandCard">
+        <div class="smart-cmd-top">
+          <div class="smart-cmd-left">
+            <span class="momentum-grade-badge grade-${esc(mom.grade.toLowerCase())}" title="14-day exponential momentum grade">${esc(
+              mom.grade
+            )}</span>
+            <div style="min-width:0">
+              <div class="smart-cmd-eyebrow">
+                <span>${icon("Sparkle", 12)} LUKA INTELLIGENCE · ${esc(topSmart.tag)}</span>
+                <span class="xs tabular ${
+                  mom.trend === "rising" ? "text-ok" : mom.trend === "dip" ? "text-warn" : "muted"
+                }">${mom.momentumScore}/100 (${esc(trendChip)})</span>
+              </div>
+              <div class="smart-cmd-title">${esc(topSmart.title)}</div>
+              <div class="xs muted">${esc(
+                intel.burnout.level !== "low" ? intel.burnout.recommendation : topSmart.reason
+              )}</div>
+            </div>
+          </div>
+          <button type="button" class="btn small primary smart-cmd-cta" data-smart-act="${esc(
+            topSmart.actionType
+          )}" data-smart-target="${esc(topSmart.target || "Home")}" data-smart-id="${esc(
+            topSmart.targetId || ""
+          )}">
+            ${esc(topSmart.actionLabel)} →
+          </button>
+        </div>
+
+        <div class="mobile-snap-strip" role="group" aria-label="One-tap quick actions">
+          <button type="button" class="quick-chip snap-chip" data-quick-water>💧 +1 Water (${summary.water}/${waterGoal})</button>
+          <button type="button" class="quick-chip snap-chip" data-nav="Mood">💜 Log Mood</button>
+          <button type="button" class="quick-chip snap-chip" data-nav="Reminders">🔔 Reminders</button>
+          <button type="button" class="quick-chip snap-chip" data-nav="Progress">✦ Insights</button>
+          <button type="button" class="quick-chip snap-chip" data-nav="Money">💸 Money</button>
+          ${
+            intel.burnout.level !== "low"
+              ? `<span class="badge badge-warn snap-chip">Energy Shield: ${esc(intel.burnout.level)}</span>`
+              : ""
+          }
+        </div>
+      </article>
+
       <!-- Highlighted Timetable Builder Spotlight Card (Impossible to Miss!) -->
       <article class="card timetable-spotlight span-12" id="timetableSpotlight">
         <div class="row wrap">
@@ -430,10 +486,10 @@ export function renderHomeView(container, store) {
             <span>${esc(weatherLabel)}</span>
           </button>
           <div class="polaroid-overlay-actions">
-            <label class="btn small pill-btn" style="background:rgba(12,8,22,0.82);backdrop-filter:blur(8px)">
-              ${icon("Camera", 14)} Change photo
-              <input id="dayPhotoInput" type="file" accept="image/*" hidden>
-            </label>
+            <button type="button" class="btn small pill-btn polaroid-change-btn" id="changePhotoBtn">
+              ${icon("Camera", 14)} ${summary.photo ? "Change photo" : "Add photo"}
+            </button>
+            <input id="dayPhotoInput" type="file" accept="image/*" class="sr-only" aria-label="Choose photo of the day">
           </div>
         </div>
         <div class="polaroid-caption-row">
@@ -732,22 +788,74 @@ export function renderHomeView(container, store) {
     store.setDailyFocus(container.querySelector("#inlineFocusInput")?.value || "");
   });
 
-  // Photo of the day upload & clear
-  container.querySelector("#dayPhotoInput")?.addEventListener("change", async (e) => {
+  // Photo of the day: hydrate from browser IndexedDB/localStorage cache if missing + reliable mobile upload
+  const activeDateKey = ui.selectedDate;
+  if (!summary.photo) {
+    loadPhotoFromCache(activeDateKey).then((cachedUrl) => {
+      if (cachedUrl && store.ui.selectedDate === activeDateKey && !store.state.days[activeDateKey]?.photo) {
+        store.setDayPhoto(cachedUrl, activeDateKey, { silentToast: true });
+      }
+    });
+  }
+
+  const changePhotoBtn = container.querySelector("#changePhotoBtn");
+  const dayPhotoInput = container.querySelector("#dayPhotoInput");
+  changePhotoBtn?.addEventListener("click", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    dayPhotoInput?.click();
+  });
+
+  dayPhotoInput?.addEventListener("change", async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    if (changePhotoBtn) {
+      changePhotoBtn.disabled = true;
+      changePhotoBtn.textContent = "Saving…";
+    }
     try {
       const dataUrl = await compressImageFile(file);
-      if (!store.setDayPhoto(dataUrl)) {
-        store.notifyToast("Photo could not be saved (file too large).", { tone: "error" });
+      if (!store.setDayPhoto(dataUrl, activeDateKey)) {
+        store.notifyToast("Photo could not be saved — try a smaller JPG/PNG image.", { tone: "error" });
       }
     } catch (err) {
       store.notifyToast(err?.message || "Could not process image.", { tone: "error" });
     } finally {
       e.target.value = "";
+      if (changePhotoBtn) changePhotoBtn.disabled = false;
     }
   });
-  container.querySelector("[data-action='clear-photo']")?.addEventListener("click", () => store.setDayPhoto(""));
+  container.querySelector("[data-action='clear-photo']")?.addEventListener("click", () => {
+    store.setDayPhoto("", activeDateKey);
+  });
+
+  // Smart Command 1-tap action & quick water chip
+  container.querySelector("[data-smart-act]")?.addEventListener("click", (e) => {
+    const btn = e.currentTarget;
+    const act = btn.dataset.smartAct;
+    const target = btn.dataset.smartTarget || "Home";
+    const id = btn.dataset.smartId || "";
+    if (act === "toggle-routine" && id) {
+      store.toggleRoutineTask(id, ui.today);
+    } else if (act === "toggle-habit" && id) {
+      store.toggleHabit(id, ui.today);
+    } else if (act === "add-water") {
+      const cur = getDaySummary(store.state, ui.today, ui.today).water;
+      store.setWaterCount(cur + 1, ui.today);
+      store.notifyToast("Hydration +1 glass! Luka approves 💧");
+    } else if (act === "bring-carryover") {
+      store.bringCarryoverTasksToToday();
+    } else if (act === "open-timetable") {
+      store.openTimetableBuilder();
+    } else {
+      store.navigate(target);
+    }
+  });
+
+  container.querySelector("[data-quick-water]")?.addEventListener("click", () => {
+    const cur = getDaySummary(store.state, ui.selectedDate, ui.today).water;
+    store.setWaterCount(cur + 1, ui.selectedDate);
+  });
 
   // Timetable editor controls & 1-tap instant templates
   container.querySelector("[data-action='toggle-tt-expand']")?.addEventListener("click", () => {

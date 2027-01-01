@@ -25,6 +25,12 @@ import {
   isNativeAndroidApk,
   stableNotifId,
 } from "../src/services/nativeAndroid.js";
+import { askLukaBrain } from "../src/domain/minaBrain.js";
+import {
+  deletePhotoFromCache,
+  loadPhotoFromCache,
+  savePhotoToCache,
+} from "../src/utils/image.js";
 import { detectMobilePerformanceTier } from "../src/utils/mobilePerf.js";
 import { renderHomeView } from "../src/views/homeView.js";
 import { renderCalendarView } from "../src/views/calendarView.js";
@@ -558,4 +564,58 @@ test("E2E 6: Native Android Capacitor APK Bridge, Alarm Schedule Builder & Workf
   const wf = fs.readFileSync(path.join(ROOT, ".github/workflows/build-apk.yml"), "utf8");
   assert.ok(wf.includes("./gradlew assembleDebug"));
   assert.ok(wf.includes("MY-2027-WitchCat.apk"));
+});
+
+test("E2E 7: Luka Intelligence, Smooth Animations & Home Photo Local/Cache Fix", async () => {
+  const store = seedRealistic2027Workspace();
+
+  // 1. Photo of the Day cache roundtrip + CSP blob: fix + accessible button/input
+  const html = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
+  assert.ok(html.includes("img-src 'self' data: blob:"), "CSP must permit blob: & data: images!");
+
+  const sampleImg = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/";
+  assert.equal(await savePhotoToCache("2027-01-12", sampleImg), true);
+  assert.equal(await loadPhotoFromCache("2027-01-12"), sampleImg);
+  assert.equal(store.setDayPhoto(sampleImg, "2027-01-12"), true);
+  assert.equal(store.state.days["2027-01-12"].photo, sampleImg);
+  await deletePhotoFromCache("2027-01-12");
+  assert.equal(await loadPhotoFromCache("2027-01-12"), "");
+
+  const homeEl = mockElement();
+  renderHomeView(homeEl, store);
+  assert.ok(homeEl.innerHTML.includes('id="changePhotoBtn"'));
+  assert.ok(homeEl.innerHTML.includes('id="dayPhotoInput"'));
+  assert.ok(homeEl.innerHTML.includes("sr-only"));
+
+  // 2. Upgraded Luka Intelligence across real user questions
+  const rHi = askLukaBrain("hi luka", store.state, store.ui);
+  assert.match(rHi.reply, /Luka/i);
+  assert.match(rHi.reply, /Arcane Score/i);
+
+  const rNext = askLukaBrain("what is my next timetable task?", store.state, store.ui);
+  assert.match(rNext.reply, /Next timetable block/i);
+
+  const rScore = askLukaBrain("how is my score and xp?", store.state, store.ui);
+  assert.match(rScore.reply, /Level/i);
+
+  const rHabit = askLukaBrain("check my habits streak", store.state, store.ui);
+  assert.match(rHabit.reply, /Read 20 Pages/i);
+
+  const rMoney = askLukaBrain("how is my lkr budget?", store.state, store.ui);
+  assert.match(rMoney.reply, /37,000/);
+
+  const rWater = askLukaBrain("how much water left?", store.state, store.ui);
+  assert.match(rWater.reply, /2\/8/);
+  assert.equal(rWater.decision.actionType, "add-water");
+
+  // 3. Luka branding & smooth animations (blink, ear twitch, wake stretch, banking tilt)
+  const catSrc = fs.readFileSync(path.join(ROOT, "src/views/catSpirit.js"), "utf8");
+  const cssSrc = fs.readFileSync(path.join(ROOT, "styles/app.css"), "utf8");
+  assert.ok(catSrc.includes("✦ Luka"));
+  assert.ok(catSrc.includes("🔥 LUKA WENT WILD!"));
+  assert.ok(catSrc.includes("--luka-tilt"));
+  assert.ok(cssSrc.includes("@keyframes lukaBlink"));
+  assert.ok(cssSrc.includes("@keyframes lukaEarTwitchL"));
+  assert.ok(cssSrc.includes("@keyframes lukaWakeStretch"));
+  assert.ok(cssSrc.includes(".sr-only"));
 });

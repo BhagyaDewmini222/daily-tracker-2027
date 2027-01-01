@@ -24,6 +24,7 @@ import {
 import { instantiateTemplate } from "../domain/templates.js";
 import { isValidDateKey, todayKey } from "../utils/date.js";
 import { clamp, safeNumber, trimString, uid } from "../utils/format.js";
+import { deletePhotoFromCache, savePhotoToCache } from "../utils/image.js";
 import { FirebaseSyncService, mergeWorkspaces } from "../services/firebaseSync.js";
 import {
   clearLocalWorkspace,
@@ -579,7 +580,7 @@ export class AppStore {
     this.commit();
   }
 
-  setDayPhoto(dataUrl, dateKey = this.ui.selectedDate) {
+  setDayPhoto(dataUrl, dateKey = this.ui.selectedDate, { silentToast = false } = {}) {
     if (typeof dataUrl !== "string") return false;
     const clean = dataUrl.trim();
     if (clean && (!/^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(clean) || clean.length > 350000)) {
@@ -587,8 +588,13 @@ export class AppStore {
     }
     const day = this.ensureDay(dateKey);
     day.photo = clean;
+    if (clean) {
+      savePhotoToCache(dateKey, clean);
+    } else {
+      deletePhotoFromCache(dateKey);
+    }
     this.pruneDayIfEmpty(dateKey);
-    this.commit(clean ? "Photo of the day updated ✓" : "Photo removed");
+    this.commit(silentToast ? "" : clean ? "Photo of the day saved ✓" : "Photo removed");
     return true;
   }
 
@@ -880,7 +886,7 @@ export class AppStore {
       this.state.profile.mina = { muted: false, affection: 3 };
     }
     this.state.profile.mina.muted = Boolean(muted);
-    this.commit(muted ? "Mina curled up to sleep 💤" : "Mina woke up and stretched! 🐾", { silent: true });
+    this.commit(muted ? "Luka curled up to sleep 💤" : "Luka woke up and stretched! 🐾", { silent: true });
   }
 
   toggleReminderDone(reminderId) {
