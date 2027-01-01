@@ -481,9 +481,33 @@ test("APK 9: Native Android Bilingual LukaSpeechPlugin (Sinhala + English) & Nat
   // 3. Distinguishes real Sinhala vs pure English phonetically transcribed into Sinhala letters by si-LK mic
   assert.equal(detectLanguageProfile("මට වතුර වීදුරුවක් දාන්න").lang, "si");
   assert.equal(detectLanguageProfile("කොහොමද ලූකා").lang, "si");
-  const phoneticEn = detectLanguageProfile("හෙලෝ ලූකා හව් ආ යූ");
-  assert.equal(phoneticEn.lang, "en");
-  assert.equal(phoneticEn.style, "english_in_sinhala_script");
+  assert.equal(detectLanguageProfile("හෙලෝ ලූකා හව් ආ යූ").lang, "en");
+  assert.equal(detectLanguageProfile("ටෙල් මී අ ජෝක් ලූකා").lang, "en");
+  assert.equal(detectLanguageProfile("වට් ෂුඩ් අයි ඩූ ටුඩේ").lang, "en");
+  assert.equal(detectLanguageProfile("ටෙල් මී අ ජෝක් ලූකා").style, "english_in_sinhala_script");
+
+  // 3b. AI JSON replyLang mirroring ensures English speech gets English reply & TTS (never stuck in Sinhala!)
+  const parsedEnFromSiScript = parseLukaAiJsonResponse(
+    JSON.stringify({
+      replyLang: "en",
+      reply: "Why did Luka sit on the keyboard? To keep an eye on the mouse! 😼",
+      emotion: "giggle",
+      action: { type: "none" },
+    })
+  );
+  assert.equal(parsedEnFromSiScript.replyLang, "en");
+
+  // And TTS always uses actual text script (English text -> en-US even if hint says "si"!)
+  const ttsLangs = [];
+  const ttsWin = {
+    Capacitor: {
+      isNativePlatform: () => true,
+      Plugins: { TextToSpeech: { stop: async () => {}, speak: async (o) => ttsLangs.push(o.lang) } },
+    },
+  };
+  await speakLukaCatVoice("Hey bestie, you got this!", { win: ttsWin, lang: "si", chirp: false });
+  await speakLukaCatVoice("ඔයා නම් සුපිරි!", { win: ttsWin, lang: "en", chirp: false });
+  assert.deepEqual(ttsLangs, ["en-US", "si-LK"]);
 
   // 4. Natural spoken Sinhala & Sinhala-phonetic English commands parse cleanly!
   const cExp = parseLocalVoiceOrTextCommand("කෑම වලට රුපියල් 500ක් වියදම් වුණා");

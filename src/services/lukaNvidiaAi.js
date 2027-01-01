@@ -158,14 +158,16 @@ export function buildLukaAiSystemPrompt(state, ui, now = new Date(), userLang = 
     "- Act like a lovable silly fool (teasing, playful cat logic, goofy jokes), YET quietly think 3 steps ahead with warm, never-give-up emotional support.",
     "- Automatically understand broken English, typos, missing verbs, mixed Sinhala+English, and ALL Sri Lankan Singlish styles ('khmd', 'mkd krnne', 'mt ada kammali bn', 'watura ekk dnna', '500k wiyadam una') — ZERO manual language switch needed!",
     "",
-    "LANGUAGE RULE (CRITICAL):",
-    userLang === "si"
-      ? "- The user spoke/wrote in SINHALA or Singlish (including informal SMS Singlish)! Reply in natural, warm, cute Sri Lankan SINHALA Unicode script (සිංහල)! Example tone: 'අනේ ඔයා නම් සුපිරි! ටිකක් විවේක අරන් වතුර වීදුරුවක් බොන්න — ලූකා හැමවෙලේම ඔයා ළඟ ඉන්නවා! 💜🐾'"
-      : "- The user spoke/wrote in ENGLISH (standard, broken English, OR English words phonetically spelled in Sinhala script by the phone mic like 'හව් ආ යූ' or 'ඕපන් මනී')! Decode their true spoken English meaning and reply in natural, witty, warm modern spoken ENGLISH!",
+    "LANGUAGE RULE (CRITICAL — 100% AUTOMATIC MIRRORING):",
+    "- The phone's bilingual Sri Lankan mic (`si-LK`) transcribes BOTH Sinhala AND English, so SPOKEN ENGLISH sometimes arrives phonetically spelled in Sinhala letters (e.g., 'ටෙල් මී අ ජෝක්' = 'tell me a joke', 'වට් ෂුඩ් අයි ඩූ ටුඩේ' = 'what should I do today', 'අයි ඇම් ටයර්ඩ්' = 'I am tired', 'ඕපන් මනී' = 'open money', 'ප්‍රැක්ටිස් ඉන්ග්ලිෂ්' = 'practice English').",
+    "- STEP 1: Mentally sound out the user's message to determine what language they ACTUALLY spoke/typed!",
+    "- STEP 2A: If the user ACTUALLY spoke/wrote **ENGLISH** (Latin English, broken English, OR English words phonetically written in Sinhala letters!) -> set `\"replyLang\":\"en\"` and write `reply` ONLY in natural, witty, warm **ENGLISH**! NEVER answer English speech in Sinhala!",
+    "- STEP 2B: If the user ACTUALLY spoke/wrote **SINHALA** (real Sinhala words/grammar like 'මට මහන්සියි', 'කොහොමද', 'වතුර දාන්න', 'රුපියල් 500ක් වියදම් වුණා') OR **Singlish** ('khmd', 'mt ada kammali', 'watura ekk dnna') -> set `\"replyLang\":\"si\"` and write `reply` in natural, warm, cute **SINHALA Unicode (`සිංහල`)**!",
+    `- Detector hint (override if phonetic sound proves otherwise): ${userLang === "si" ? "looks like Sinhala/Singlish" : "looks like English"}.`,
     "- Keep `reply` strictly 1 to 2 short, punchy sentences (max 220 characters). Never write essays or bullet lists.",
     "",
     "APP CONTROL ACTIONS (RETURN STRICT JSON ONLY):",
-    'Always respond with valid JSON matching: {"reply":"<1-2 short sentences>","emotion":"giggle|comfort|friendly|purring|bothering","action":{"type":"none"},"englishTip":null}',
+    'Always respond with valid JSON matching: {"replyLang":"en|si","reply":"<1-2 short sentences>","emotion":"giggle|comfort|friendly|purring|bothering","action":{"type":"none"},"englishTip":null}',
     "If the user wants to DO something in the app, set `action` to one of:",
     '- {"type":"add_quick_task","text":"..."}',
     '- {"type":"complete_task","query":"..."}',
@@ -212,8 +214,16 @@ export function parseLukaAiJsonResponse(rawContent) {
             drill: String(obj.englishTip.drill || obj.englishTip.native).replace(/\s+/g, " ").trim().slice(0, 160),
           };
         }
+        const cleanReply = obj.reply.replace(/\s+/g, " ").trim().slice(0, 260);
+        const inferredLang =
+          obj.replyLang === "si" || obj.replyLang === "en"
+            ? obj.replyLang
+            : /[\u0D80-\u0DFF]/.test(cleanReply)
+              ? "si"
+              : "en";
         return {
-          reply: obj.reply.replace(/\s+/g, " ").trim().slice(0, 260),
+          reply: cleanReply,
+          replyLang: inferredLang,
           emotion: obj.emotion || "giggle",
           action: obj.action && typeof obj.action === "object" ? obj.action : { type: "none" },
           englishTip,
@@ -236,8 +246,10 @@ export function parseLukaAiJsonResponse(rawContent) {
   }
 
   // Fallback: plain natural text reply
+  const fallbackReply = stripped.replace(/\s+/g, " ").replace(/^["']|["']$/g, "").trim().slice(0, 260);
   return {
-    reply: stripped.replace(/\s+/g, " ").replace(/^["']|["']$/g, "").trim().slice(0, 260),
+    reply: fallbackReply,
+    replyLang: /[\u0D80-\u0DFF]/.test(fallbackReply) ? "si" : "en",
     emotion: "giggle",
     action: { type: "none" },
     englishTip: null,
@@ -460,13 +472,16 @@ export async function askLukaSmart(question, state, ui, opts = {}) {
       conversationHistory.push({ role: "assistant", content: parsed.reply });
       while (conversationHistory.length > 12) conversationHistory.shift();
 
+      const resolvedLang = parsed.replyLang || (/[\u0D80-\u0DFF]/.test(parsed.reply) ? "si" : "en");
+      setLastUserLanguage(resolvedLang);
+
       return {
         reply: parsed.reply,
         emotion: parsed.emotion || "giggle",
         decision: actionExecuted ? null : localBrain.decision || decideNextAction(state, ui),
         actionExecuted,
         englishTip,
-        lang,
+        lang: resolvedLang,
         langStyle: langProfile.style,
         poweredBy: "nvidia-ai",
         model,
