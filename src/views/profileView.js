@@ -253,7 +253,12 @@ export function renderProfileView(container, store) {
             ${
               ui.pwa?.installed
                 ? `<span class="badge badge-ok">${icon("Check", 13)} Installed ✓</span>`
-                : `<button type="button" class="btn primary pill-btn" data-install-app>${icon("Download", 15)} Install App</button>`
+                : `<div class="actions">
+                    <button type="button" class="btn primary pill-btn" data-install-app>${icon("Download", 15)} Install Web App</button>
+                    <a class="btn pill-btn" href="https://github.com/BhagyaDewmini222/daily-tracker-2027/releases/download/latest-apk/MY-2027-WitchCat.apk" target="_blank" rel="noopener noreferrer">
+                      ${icon("Download", 15)} Download Android APK
+                    </a>
+                  </div>`
             }
           </div>
         </article>
@@ -308,18 +313,25 @@ export function renderProfileView(container, store) {
   // Populate live Background Device Notification status asynchronously
   getBackgroundNotificationCapabilities().then((cap) => {
     const el = container.querySelector("#bgNotifStatusText");
+    const reqBtn = container.querySelector("#reqOsNotifBtn");
+    if (reqBtn && cap.permission === "granted") {
+      reqBtn.textContent = "✓ Device Alerts On";
+    }
     if (!el) return;
     if (!cap.supported) {
       el.textContent = "This browser doesn't support OS notifications — in-app Mina alerts remain active.";
     } else if (cap.permission !== "granted") {
-      el.textContent =
-        "Tap 'Enable Device Alerts' to connect MY 2027 to your phone/PC notification center (install to Home Screen first on iPhone/iPad).";
+      el.textContent = cap.nativeAndroid
+        ? "Tap 'Enable Device Alerts' to activate native Android alarms (fires even when MY 2027 is closed!)."
+        : "Tap 'Enable Device Alerts' to connect MY 2027 to your phone/PC notification center (install to Home Screen first on iPhone/iPad).";
     } else {
-      const bgMode = cap.periodicSyncActive
-        ? "Periodic Background Sync active ✓"
-        : cap.swReady
-          ? "Service Worker device bridge active ✓"
-          : "Browser alerts active ✓";
+      const bgMode = cap.nativeAndroid
+        ? "Native Android AlarmManager active ✓ (works even when app is closed!)"
+        : cap.periodicSyncActive
+          ? "Periodic Background Sync active ✓"
+          : cap.swReady
+            ? "Service Worker device bridge active ✓"
+            : "Browser alerts active ✓";
       el.textContent = `${bgMode} · Tap 'Test in 5s (Background)' and minimize the app to verify live device delivery!`;
     }
   });

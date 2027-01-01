@@ -12,15 +12,24 @@
 import { computeHabitStats, getDaySummary, getDueReminders } from "../domain/algorithms.js";
 import { evaluateLiveNotifications } from "../domain/minaBrain.js";
 import { diffDays, msUntilNextMidnight, todayKey } from "../utils/date.js";
+import {
+  getNativeNotificationPermission,
+  isNativeAndroidApk,
+  requestNativeNotificationPermission,
+  scheduleNativeTestNotification,
+  syncNativeAndroidNotifications,
+} from "./nativeAndroid.js";
 
 export const PERIODIC_SYNC_TAG = "my2027-mina-check";
 export const ONE_SHOT_SYNC_TAG = "my2027-mina-sync";
 
 export function notificationsSupported() {
+  if (isNativeAndroidApk()) return true;
   return typeof window !== "undefined" && "Notification" in window;
 }
 
 export function getNotificationPermission() {
+  if (isNativeAndroidApk()) return "prompt";
   if (!notificationsSupported()) return "unsupported";
   return Notification.permission;
 }
@@ -36,6 +45,18 @@ export async function getActiveSwRegistration() {
 }
 
 export async function getBackgroundNotificationCapabilities() {
+  if (isNativeAndroidApk()) {
+    const perm = await getNativeNotificationPermission();
+    return {
+      supported: true,
+      permission: perm === "granted" ? "granted" : perm,
+      swReady: true,
+      periodicSyncSupported: true,
+      periodicSyncActive: perm === "granted",
+      standalone: true,
+      nativeAndroid: true,
+    };
+  }
   const supported = notificationsSupported();
   const permission = getNotificationPermission();
   const reg = await getActiveSwRegistration();
@@ -102,6 +123,9 @@ export async function registerBackgroundNotificationSync() {
 }
 
 export async function requestNotificationPermission() {
+  if (isNativeAndroidApk()) {
+    return requestNativeNotificationPermission();
+  }
   if (!notificationsSupported()) return "unsupported";
   const result = await Notification.requestPermission();
   if (result === "granted") {
@@ -165,6 +189,9 @@ export function buildSwScheduleSnapshot(state, ui, sentKeys = new Set(), now = n
 }
 
 export async function syncScheduleToServiceWorker(state, ui, sentKeys = new Set()) {
+  if (isNativeAndroidApk()) {
+    return syncNativeAndroidNotifications(state, ui);
+  }
   const reg = await getActiveSwRegistration();
   const worker = reg?.active || navigator.serviceWorker?.controller;
   if (!worker) return false;
@@ -238,6 +265,9 @@ export async function fireBrowserNotification(title, body, meta = {}) {
  * minimize/leave the app and verify real background OS notification delivery!
  */
 export async function scheduleBackgroundTestNotification(delayMs = 5000) {
+  if (isNativeAndroidApk()) {
+    return scheduleNativeTestNotification(delayMs);
+  }
   if (!notificationsSupported()) return { ok: false, reason: "unsupported" };
   if (Notification.permission !== "granted") {
     const perm = await requestNotificationPermission();

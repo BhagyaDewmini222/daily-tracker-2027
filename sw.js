@@ -9,7 +9,7 @@
  *     actions (`Mark Done`, `+1h Snooze`, `+1 Glass`, `Open App`) to launch or focus the PWA.
  */
 
-const CACHE_NAME = "my2027-shell-v10";
+const CACHE_NAME = "my2027-shell-v11";
 const FONT_CACHE = "my2027-fonts-v1";
 const IDB_NAME = "my2027_notif_db";
 const IDB_STORE = "kv";
@@ -30,6 +30,7 @@ const APP_SHELL = [
   "./src/domain/schema.js",
   "./src/domain/templates.js",
   "./src/services/firebaseSync.js",
+  "./src/services/nativeAndroid.js",
   "./src/services/notifications.js",
   "./src/services/pwa.js",
   "./src/services/storage.js",

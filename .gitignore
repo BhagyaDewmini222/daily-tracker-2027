@@ -1,0 +1,19 @@
+# Dependencies & staging build dir (root stays zero-build for GitHub Pages)
+node_modules/
+www/
+
+# Android Gradle build outputs & local SDK paths
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/captures/
+android/.idea/
+*.apk
+*.aab
+*.keystore
+*.jks
+
+# OS & editor files
+.DS_Store
+Thumbs.db

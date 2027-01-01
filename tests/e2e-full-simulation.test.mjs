@@ -20,6 +20,11 @@ import {
   HOLD_TO_MOVE_MS,
   isMinaSleepingState,
 } from "../src/views/catSpirit.js";
+import {
+  buildNativeNotificationSchedule,
+  isNativeAndroidApk,
+  stableNotifId,
+} from "../src/services/nativeAndroid.js";
 import { detectMobilePerformanceTier } from "../src/utils/mobilePerf.js";
 import { renderHomeView } from "../src/views/homeView.js";
 import { renderCalendarView } from "../src/views/calendarView.js";
@@ -527,4 +532,30 @@ test("E2E 5: Adaptive Mobile Performance Tiers (Budget Phones -> Flagships) & Ze
   assert.ok(cssSrc.includes("backdrop-filter: none !important"));
   assert.ok(cssSrc.includes('html[data-perf="lite"]'));
   assert.ok(!cssSrc.includes("from { filter: drop-shadow"));
+});
+
+test("E2E 6: Native Android Capacitor APK Bridge, Alarm Schedule Builder & Workflow Config", () => {
+  assert.equal(isNativeAndroidApk(null), false);
+  assert.equal(isNativeAndroidApk({ Capacitor: { isNativePlatform: () => true } }), true);
+  assert.equal(stableNotifId("rem:abc"), stableNotifId("rem:abc"));
+  assert.ok(stableNotifId("rem:abc") >= 1000);
+
+  const store = seedRealistic2027Workspace();
+  // Reference time Jan 10 10:00 -> BOTH Jan 10 18:00 and Jan 11 07:00 reminders are in future + 3 recurring daily nudges = 5 alarms!
+  const alarms = buildNativeNotificationSchedule(store.state, store.ui, new Date(2027, 0, 10, 10, 0, 0));
+  assert.equal(alarms.length, 5);
+  assert.ok(alarms.some((a) => a.extra.kind === "reminder" && a.schedule.allowWhileIdle === true));
+  assert.ok(alarms.some((a) => a.id === 2027001 && a.schedule.repeats === true));
+  assert.ok(alarms.some((a) => a.id === 2027002 && a.schedule.repeats === true));
+  assert.ok(alarms.some((a) => a.id === 2027003 && a.schedule.repeats === true));
+
+  // Verify Capacitor config & GitHub Actions APK workflow exist and are valid
+  const capCfg = JSON.parse(fs.readFileSync(path.join(ROOT, "capacitor.config.json"), "utf8"));
+  assert.equal(capCfg.appId, "com.my2027.witchcat");
+  assert.equal(capCfg.webDir, "www");
+  assert.equal(capCfg.server.androidScheme, "https");
+
+  const wf = fs.readFileSync(path.join(ROOT, ".github/workflows/build-apk.yml"), "utf8");
+  assert.ok(wf.includes("./gradlew assembleDebug"));
+  assert.ok(wf.includes("MY-2027-WitchCat.apk"));
 });

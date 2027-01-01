@@ -1,0 +1,24 @@
+{
+  "name": "my-2027-witch-cat",
+  "version": "2.0.0",
+  "type": "module",
+  "private": true,
+  "description": "MY 2027 Witch's Black Cat Planner — Zero-Build Web PWA + Lightweight Standalone Android APK (Capacitor)",
+  "scripts": {
+    "test": "node --test tests/algorithms.test.mjs tests/deep-verification.test.mjs tests/e2e-full-simulation.test.mjs tests/firebase-auth-sync.test.mjs",
+    "sync:www": "node scripts/sync-www.mjs",
+    "cap:sync": "npm run sync:www && npx cap sync android",
+    "apk:debug": "npm run cap:sync && cd android && ./gradlew assembleDebug",
+    "apk:release": "npm run cap:sync && cd android && ./gradlew assembleRelease"
+  },
+  "dependencies": {
+    "@capacitor/android": "^6.2.0",
+    "@capacitor/app": "^6.0.2",
+    "@capacitor/core": "^6.2.0",
+    "@capacitor/local-notifications": "^6.1.2",
+    "@capacitor/status-bar": "^6.0.2"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^6.2.0"
+  }
+}

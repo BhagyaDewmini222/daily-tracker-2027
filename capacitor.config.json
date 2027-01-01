@@ -1,0 +1,33 @@
+{
+  "appId": "com.my2027.witchcat",
+  "appName": "MY 2027",
+  "webDir": "www",
+  "backgroundColor": "#0b0616",
+  "server": {
+    "androidScheme": "https",
+    "allowNavigation": [
+      "*.firebaseapp.com",
+      "*.googleapis.com",
+      "accounts.google.com",
+      "api.open-meteo.com"
+    ]
+  },
+  "android": {
+    "backgroundColor": "#0b0616",
+    "allowMixedContent": false,
+    "captureInput": true,
+    "webContentsDebuggingEnabled": false
+  },
+  "plugins": {
+    "LocalNotifications": {
+      "smallIcon": "ic_stat_mina",
+      "iconColor": "#9333EA",
+      "sound": "default"
+    },
+    "StatusBar": {
+      "overlaysWebView": false,
+      "style": "DARK",
+      "backgroundColor": "#0b0616"
+    }
+  }
+}
