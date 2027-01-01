@@ -14,12 +14,8 @@
 
 import { decideNextAction, getDaySummary, sortGoals } from "../domain/algorithms.js";
 import {
-  ENGLISH_COACH_STRATEGIES,
   computeEnglishCoachRank,
-  cycleRoleplayScenario,
   getEnglishCoachProfile,
-  runOfflineEnglishCoach,
-  saveEnglishCoachProfile,
 } from "../domain/lukaEnglishCoach.js";
 import {
   askLukaBrain,
@@ -40,12 +36,10 @@ import {
   inspectUserActivityIssue,
 } from "../services/lukaAgentActions.js";
 import {
-  getVoiceInputLang,
-  isLukaVoiceOutputEnabled,
   listenLukaVoiceCommand,
-  setLukaVoiceOutputEnabled,
-  setVoiceInputLang,
   speakLukaCatVoice,
+  stopLukaCatVoice,
+  stopLukaVoiceListening,
 } from "../services/lukaVoice.js";
 import { isNativeAndroidApk } from "../services/nativeAndroid.js";
 import { esc } from "../utils/format.js";
@@ -396,6 +390,24 @@ function renderLukaSvg() {
       <!-- Ethereal Glow Halo -->
       <circle cx="40" cy="42" r="34" fill="url(#spiritAura)" class="spirit-halo"/>
 
+      <!-- Background Listening Radar Soundwaves (visible when listening — ZERO popup!) -->
+      <g class="luka-soundwaves">
+        <circle class="luka-wave-1" cx="40" cy="40" r="31" fill="none" stroke="#e879f9" stroke-width="1.8"/>
+        <circle class="luka-wave-2" cx="40" cy="40" r="31" fill="none" stroke="#fbbf24" stroke-width="1.4"/>
+      </g>
+
+      <!-- Live Typing / Thinking Floating Sparkle Dots -->
+      <g class="luka-think-dots">
+        <circle class="luka-dot-1" cx="15" cy="18" r="2.1" fill="#e879f9"/>
+        <circle class="luka-dot-2" cx="22" cy="14" r="2.3" fill="#c084fc"/>
+        <circle class="luka-dot-3" cx="29" cy="18" r="2.1" fill="#fbbf24"/>
+      </g>
+
+      <!-- Action Automation Magic Burst Ring -->
+      <g class="luka-cast-ring">
+        <circle cx="40" cy="42" r="33" fill="none" stroke="#fde047" stroke-width="2" stroke-dasharray="6 5"/>
+      </g>
+
       <!-- Cozy Moonbeam Sleep Cushion & Floating Zzz (visible while Sleeping!) -->
       <g class="mina-sleep-pillow">
         <ellipse cx="40" cy="65" rx="22" ry="6" fill="#2e1065" fill-opacity="0.72" stroke="#a855f7" stroke-opacity="0.55" stroke-width="1"/>
@@ -509,8 +521,13 @@ function renderLukaSvg() {
           <path d="M30.5 38.2l-1.2 1.2M49.5 38.2l1.2 1.2" stroke="#c084fc" stroke-width="1.2" stroke-linecap="round"/>
         </g>
 
-        <!-- Orchid Nose & Crescent Collar Charm -->
+        <!-- Orchid Nose, Animated Talking Chipmunk Mouth & Crescent Collar Charm -->
         <path d="M38.6 41.2h2.8L40 42.8Z" fill="#e879f9"/>
+        <g class="luka-mouth-talk">
+          <ellipse class="luka-mouth-open" cx="40" cy="44.8" rx="3.1" ry="2.2" fill="#f472b6" stroke="#fde047" stroke-width="0.7"/>
+          <text class="luka-note-1" x="62" y="20" fill="#fde047" font-size="9" font-weight="800">♪</text>
+          <text class="luka-note-2" x="12" y="24" fill="#e879f9" font-size="8.5" font-weight="800">✦</text>
+        </g>
         <path d="M32 47.5c5 2 11 2 16 0" stroke="#9333ea" stroke-width="1.8" stroke-linecap="round"/>
         <path d="M40 49.5a2.8 2.8 0 1 0 2.5 4.2 2.2 2.2 0 1 1-2.5-4.2Z" fill="#fbbf24"/>
       </g>
@@ -601,6 +618,9 @@ export class BlackCatSpirit {
     this.prevRemCount = 0;
     this.prevGoalCount = 0;
     this.isListeningVoice = false;
+    this.isSpeakingVoice = false;
+    this.typingAnimTimer = null;
+    this.actingAnimTimer = null;
   }
 
   isMuted() {
@@ -676,6 +696,18 @@ export class BlackCatSpirit {
         }
       });
     }
+
+    // Reactive Mini-Figure Typing Motion: Luka perks up, tilts & taps paws whenever user types anywhere!
+    document.addEventListener("input", (e) => {
+      const tag = e.target?.tagName;
+      if (tag !== "INPUT" && tag !== "TEXTAREA") return;
+      if (this.beastMode || this.isSleeping()) return;
+      this.dockEl?.classList.add("luka-state-typing");
+      clearTimeout(this.typingAnimTimer);
+      this.typingAnimTimer = setTimeout(() => {
+        this.dockEl?.classList.remove("luka-state-typing");
+      }, 1150);
+    });
 
     this.captureSnapshot();
     this.bindInteractions();
@@ -1494,46 +1526,93 @@ export class BlackCatSpirit {
     );
   }
 
-  /* ------------------------ APK Voice Command Handler --------------------- */
+  /* ------------------------ Live Action Motion Helpers -------------------- */
+
+  setSpeakingMotion(active) {
+    this.isSpeakingVoice = Boolean(active);
+    this.dockEl?.classList.toggle("luka-state-speaking", this.isSpeakingVoice);
+  }
+
+  setThinkingMotion(active) {
+    this.dockEl?.classList.toggle("luka-state-thinking", Boolean(active));
+  }
+
+  triggerActingMotion() {
+    if (!this.dockEl) return;
+    this.dockEl.classList.remove("luka-state-acting");
+    void this.dockEl.offsetWidth;
+    this.dockEl.classList.add("luka-state-acting");
+    this.celebrate();
+    clearTimeout(this.actingAnimTimer);
+    this.actingAnimTimer = setTimeout(() => {
+      this.dockEl?.classList.remove("luka-state-acting");
+    }, 950);
+  }
+
+  /* ------------------------ APK Background Voice Handler ------------------ */
 
   async handleVoiceCommand() {
-    if (!isNativeAndroidApk() || this.isListeningVoice) return;
+    if (!isNativeAndroidApk()) return;
     if (this.beastMode) {
       this.petLuka();
       return;
     }
+
+    // Tap again while listening -> cleanly stop background mic!
+    if (this.isListeningVoice) {
+      await stopLukaVoiceListening();
+      this.isListeningVoice = false;
+      this.dockEl?.classList.remove("luka-listening", "luka-state-listening", "luka-heard-speech");
+      this.hideSpeech();
+      if (this.open) this.renderPopover();
+      return;
+    }
+
     this.catchLuka();
     this.isListeningVoice = true;
-    this.dockEl?.classList.add("luka-listening");
-    const lang = getVoiceInputLang();
-    this.speak(lang === "si-LK" ? "ලූකා අහගෙන ඉන්නේ… කියන්න! 🎤" : "Luka is listening… speak now! 🎤", {
-      duration: 8000,
+    this.dockEl?.classList.add("luka-listening", "luka-state-listening");
+    if (this.open) this.renderPopover();
+    this.speak("Listening silently… speak in English, Singlish or සිංහල! 🐾🎤", {
+      duration: 12000,
       trackIgnore: false,
       forceWhileSleeping: true,
     });
 
-    const heard = await listenLukaVoiceCommand({ lang });
+    // Background native listening (`popup: false`) — ZERO Google popup dialog!
+    const heard = await listenLukaVoiceCommand({
+      onSpeechStart: () => {
+        this.dockEl?.classList.add("luka-heard-speech");
+      },
+      onSpeechEnd: () => {
+        this.dockEl?.classList.remove("luka-heard-speech");
+      },
+    });
     this.isListeningVoice = false;
-    this.dockEl?.classList.remove("luka-listening");
+    this.dockEl?.classList.remove("luka-listening", "luka-state-listening", "luka-heard-speech");
 
     if (!heard.ok) {
-      this.speak(heard.error || "Didn't catch that — tap 🎤 to try again! 🐾", {
-        duration: 4200,
+      this.speak(heard.error || "Didn't catch that — tap 🎤 and speak to Luka! 🐾", {
+        duration: 4000,
         trackIgnore: false,
       });
+      if (this.open) this.renderPopover();
       return;
     }
 
     if (this.isSleeping()) this.setSleepMode(false);
-    this.speak(`“${heard.transcript}” — thinking… ✨`, { duration: 6000, trackIgnore: false });
+    this.setThinkingMotion(true);
+    this.speak(`“${heard.transcript}” ✨`, { duration: 6000, trackIgnore: false });
 
     const res = await askLukaSmart(heard.transcript, this.store.state, this.store.ui, {
       store: this.store,
       spiritCtrl: this,
     });
+    this.setThinkingMotion(false);
     this.chatReply = res;
     if (res.emotion) this.setEmotion(res.emotion, 4500);
-    this.celebrate();
+    if (res.actionExecuted) this.triggerActingMotion();
+    else this.celebrate();
+
     const bubbleText = res.englishTip?.native
       ? `${res.reply} ✨ Try saying: "${res.englishTip.native}"`
       : res.reply;
@@ -1569,7 +1648,19 @@ export class BlackCatSpirit {
 
   reactToStoreChange() {
     if (this.beastMode) {
-      this.captureSnapshot();
+      // Reactive Mini-Figure Typing Motion: Luka perks up, tilts & taps paws whenever user types anywhere!
+    document.addEventListener("input", (e) => {
+      const tag = e.target?.tagName;
+      if (tag !== "INPUT" && tag !== "TEXTAREA") return;
+      if (this.beastMode || this.isSleeping()) return;
+      this.dockEl?.classList.add("luka-state-typing");
+      clearTimeout(this.typingAnimTimer);
+      this.typingAnimTimer = setTimeout(() => {
+        this.dockEl?.classList.remove("luka-state-typing");
+      }, 1150);
+    });
+
+    this.captureSnapshot();
       return;
     }
     const s = this.store.state;
@@ -1593,7 +1684,19 @@ export class BlackCatSpirit {
       if (issue) {
         this.setEmotion(issue.emotion || "bothering", 5500);
         this.speak(issue.text, { duration: 7000, trackIgnore: false, speakAloud: true });
-        this.captureSnapshot();
+        // Reactive Mini-Figure Typing Motion: Luka perks up, tilts & taps paws whenever user types anywhere!
+    document.addEventListener("input", (e) => {
+      const tag = e.target?.tagName;
+      if (tag !== "INPUT" && tag !== "TEXTAREA") return;
+      if (this.beastMode || this.isSleeping()) return;
+      this.dockEl?.classList.add("luka-state-typing");
+      clearTimeout(this.typingAnimTimer);
+      this.typingAnimTimer = setTimeout(() => {
+        this.dockEl?.classList.remove("luka-state-typing");
+      }, 1150);
+    });
+
+    this.captureSnapshot();
         return;
       }
     }
@@ -1673,14 +1776,30 @@ export class BlackCatSpirit {
       });
     }
 
+    // Reactive Mini-Figure Typing Motion: Luka perks up, tilts & taps paws whenever user types anywhere!
+    document.addEventListener("input", (e) => {
+      const tag = e.target?.tagName;
+      if (tag !== "INPUT" && tag !== "TEXTAREA") return;
+      if (this.beastMode || this.isSleeping()) return;
+      this.dockEl?.classList.add("luka-state-typing");
+      clearTimeout(this.typingAnimTimer);
+      this.typingAnimTimer = setTimeout(() => {
+        this.dockEl?.classList.remove("luka-state-typing");
+      }, 1150);
+    });
+
     this.captureSnapshot();
   }
 
   /* --------------------------- Speech Bubble UI --------------------------- */
 
   speak(text, { decision = null, showPetCta = false, duration = 6000, trackIgnore = false, forceWhileSleeping = false, speakAloud = false, speechLang } = {}) {
-    if (speakAloud && isNativeAndroidApk()) {
-      speakLukaCatVoice(text, { lang: speechLang });
+    if (speakAloud && isNativeAndroidApk() && !this.isSleeping()) {
+      speakLukaCatVoice(text, {
+        lang: speechLang,
+        onStart: () => this.setSpeakingMotion(true),
+        onEnd: () => this.setSpeakingMotion(false),
+      });
     }
     if (!this.speechEl || (this.isSleeping() && !forceWhileSleeping) || this.open) return;
     this.activeSpeechDecision = decision;
@@ -1889,8 +2008,6 @@ export class BlackCatSpirit {
     const sleeping = this.isSleeping();
 
     const isApk = isNativeAndroidApk();
-    const voiceLang = getVoiceInputLang();
-    const voiceOn = isLukaVoiceOutputEnabled();
     const coach = isApk ? getEnglishCoachProfile() : null;
     const coachRank = coach ? computeEnglishCoachRank(coach.xp) : null;
 
@@ -1899,8 +2016,8 @@ export class BlackCatSpirit {
         <div class="actions" style="gap:6px">
           ${icon("Sparkle", 15)}
           <strong>Luka</strong>
-          ${isLukaNvidiaAiReady() ? `<span class="badge badge-ok" title="NVIDIA AI Brain Active">AI</span>` : ""}
-          <span class="badge tabular" title="Luka's affection">♥ ${affection}</span>
+          ${isLukaNvidiaAiReady() ? `<span class="badge badge-ok" title="Autonomous AI Active">AI</span>` : ""}
+          ${coachRank ? `<span class="badge" title="Spoken English Fluency Rank">${esc(coachRank.title)}</span>` : `<span class="badge tabular" title="Luka's affection">♥ ${affection}</span>`}
         </div>
         <div class="actions" style="gap:4px">
           <button type="button" class="btn small" data-spirit-pet>🐾 Pet</button>
@@ -1912,7 +2029,7 @@ export class BlackCatSpirit {
       <div class="xs muted" style="margin-bottom:8px">
         ${
           isApk
-            ? "English, Singlish & සිංහල · Spoken English Coach · Hold 1s to move"
+            ? "Auto EN · Singlish · සිංහල · App Automation + Spoken English Coach"
             : "Rub Luka to pet · Hold 1s &amp; drag to move · Double-tap for menu · Ignore 1m = Wild Beast!"
         }
       </div>
@@ -1920,27 +2037,9 @@ export class BlackCatSpirit {
       ${
         isApk
           ? `<div class="actions" style="margin-bottom:8px;gap:6px">
-              <button type="button" class="btn small primary" data-spirit-voice style="flex:1">🎤 ${this.isListeningVoice ? "Listening…" : "Speak to Luka"}</button>
-              <button type="button" class="btn small" data-spirit-lang title="Switch voice language">${voiceLang === "si-LK" ? "සිංහල" : "EN"}</button>
-              <button type="button" class="btn small ghost" data-spirit-tts title="Toggle Luka cute cat voice">${voiceOn ? "🔊" : "🔇"}</button>
-            </div>
-            <div class="luka-coach-strip">
-              <div class="row" style="gap:6px;margin-bottom:6px">
-                <button type="button" class="quick-chip ${coach.enabled ? "coach-on" : ""}" data-coach-toggle>
-                  🎓 Coach: ${coach.enabled ? "ON" : "OFF"}
-                </button>
-                <span class="xs text-accent tabular" style="font-weight:700">${esc(coachRank.title)} · ${coach.xp} XP</span>
-              </div>
-              ${
-                coach.enabled
-                  ? `<div class="mobile-snap-strip" style="margin-top:0">
-                      ${ENGLISH_COACH_STRATEGIES.map(
-                        (st) =>
-                          `<button type="button" class="quick-chip snap-chip ${coach.strategy === st.id ? "coach-pill-active" : ""}" data-coach-mode="${st.id}" title="${esc(st.shortDesc)}">${esc(st.label)}</button>`
-                      ).join("")}
-                    </div>`
-                  : ""
-              }
+              <button type="button" class="btn small primary" data-spirit-voice style="flex:1">
+                ${this.isListeningVoice ? "⏹ Listening… tap to stop" : "🎤 Talk to Luka (Auto Language)"}
+              </button>
             </div>`
           : ""
       }
@@ -1948,14 +2047,10 @@ export class BlackCatSpirit {
       <form id="askLukaForm" class="actions" style="margin-bottom:10px;gap:6px">
         <input id="askLukaInput" class="field" style="flex:1;min-height:36px;padding:6px 10px" placeholder="${
           isApk
-            ? coach?.enabled && coach.strategy === "bridge"
-              ? "Type Singlish/Sinhala -> Smooth English…"
-              : coach?.enabled && coach.strategy === "roleplay"
-                ? "Reply in character (broken English OK!)…"
-                : "Ask, command, or practice English / Singlish…"
+            ? "Speak or type anything — Luka automates & coaches…"
             : "Ask Luka anything (plan, mood, budget, advice)…"
         }" maxlength="220" ${this.chatThinking ? "disabled" : ""}>
-        <button type="submit" class="btn small primary" ${this.chatThinking ? "disabled" : ""}>${this.chatThinking ? "…" : "Ask"}</button>
+        <button type="submit" class="btn small primary" ${this.chatThinking ? "disabled" : ""}>${this.chatThinking ? "…" : "Send"}</button>
       </form>
 
       ${
@@ -1967,7 +2062,7 @@ export class BlackCatSpirit {
           ? `<div class="inner-tile" style="margin-bottom:10px;border-color:var(--orchid-400)">
               <div class="row" style="gap:6px">
                 <div class="xs text-accent" style="font-weight:700">✦ Luka says:</div>
-                ${this.chatReply.poweredBy === "nvidia-ai" ? `<span class="xs text-ok" style="font-weight:700">NVIDIA AI</span>` : ""}
+                ${this.chatReply.actionExecuted ? `<span class="xs text-ok" style="font-weight:700">✓ Automated</span>` : this.chatReply.poweredBy === "nvidia-ai" ? `<span class="xs text-ok" style="font-weight:700">AI</span>` : ""}
               </div>
               <div class="xs" style="margin-top:3px;line-height:1.45">${esc(this.chatReply.reply)}</div>
               ${
@@ -2038,55 +2133,26 @@ export class BlackCatSpirit {
     });
     this.popoverEl.querySelector("[data-spirit-mute]")?.addEventListener("click", () => {
       const next = !this.isSleeping();
+      if (next) stopLukaCatVoice();
       this.setSleepMode(next);
       this.setOpen(false);
     });
     this.popoverEl.querySelector("[data-spirit-voice]")?.addEventListener("click", () => {
-      this.setOpen(false);
+      if (!this.isListeningVoice) this.setOpen(false);
       this.handleVoiceCommand();
-    });
-    this.popoverEl.querySelector("[data-spirit-lang]")?.addEventListener("click", () => {
-      const next = getVoiceInputLang() === "si-LK" ? "en-US" : "si-LK";
-      setVoiceInputLang(next);
-      this.renderPopover();
-    });
-    this.popoverEl.querySelector("[data-spirit-tts]")?.addEventListener("click", () => {
-      setLukaVoiceOutputEnabled(!isLukaVoiceOutputEnabled());
-      this.renderPopover();
-    });
-    this.popoverEl.querySelector("[data-coach-toggle]")?.addEventListener("click", () => {
-      const cur = getEnglishCoachProfile();
-      saveEnglishCoachProfile({ enabled: !cur.enabled });
-      this.renderPopover();
-      this.positionPopover();
-    });
-    this.popoverEl.querySelectorAll("[data-coach-mode]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const mode = btn.dataset.coachMode;
-        if (mode === "roleplay") {
-          cycleRoleplayScenario();
-        } else {
-          saveEnglishCoachProfile({ enabled: true, strategy: mode });
-        }
-        if (mode === "shadow" || mode === "roleplay" || mode === "vocab") {
-          const drill = runOfflineEnglishCoach(mode, "en", mode);
-          if (drill) {
-            this.chatReply = { ...drill, lang: "en", poweredBy: "local" };
-            if (drill.englishTip?.drill || drill.reply) {
-              speakLukaCatVoice(drill.englishTip?.drill || drill.reply, { lang: "en-US" });
-            }
-          }
-        }
-        this.renderPopover();
-        this.positionPopover();
-      });
     });
     this.popoverEl.querySelector("[data-coach-speak-tip]")?.addEventListener("click", () => {
       const phrase = this.chatReply?.englishTip?.drill || this.chatReply?.englishTip?.native;
-      if (phrase) speakLukaCatVoice(phrase, { lang: "en-US", force: true });
+      if (phrase) {
+        speakLukaCatVoice(phrase, {
+          lang: "en-US",
+          force: true,
+          onStart: () => this.setSpeakingMotion(true),
+          onEnd: () => this.setSpeakingMotion(false),
+        });
+      }
     });
     this.popoverEl.querySelector("[data-coach-echo-tip]")?.addEventListener("click", () => {
-      setVoiceInputLang("en-US");
       this.setOpen(false);
       this.handleVoiceCommand();
     });
@@ -2096,6 +2162,7 @@ export class BlackCatSpirit {
       const q = (inp?.value || "").trim();
       if (isNativeAndroidApk()) {
         this.chatThinking = true;
+        this.setThinkingMotion(true);
         this.renderPopover();
         this.positionPopover();
         this.chatReply = await askLukaSmart(q, this.store.state, this.store.ui, {
@@ -2103,8 +2170,14 @@ export class BlackCatSpirit {
           spiritCtrl: this,
         });
         this.chatThinking = false;
-        if (this.chatReply?.reply) {
-          speakLukaCatVoice(this.chatReply.reply, { lang: this.chatReply.lang });
+        this.setThinkingMotion(false);
+        if (this.chatReply?.actionExecuted) this.triggerActingMotion();
+        if (this.chatReply?.reply && !this.isSleeping()) {
+          speakLukaCatVoice(this.chatReply.reply, {
+            lang: this.chatReply.lang,
+            onStart: () => this.setSpeakingMotion(true),
+            onEnd: () => this.setSpeakingMotion(false),
+          });
         }
       } else {
         this.chatReply = askLukaBrain(q, this.store.state, this.store.ui);

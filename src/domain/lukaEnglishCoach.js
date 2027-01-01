@@ -381,11 +381,32 @@ export function detectBrokenEnglishIssue(text) {
 }
 
 /**
+ * Automatically chooses the smartest Spoken English strategy purely from the user's message —
+ * ZERO manual switches or settings required!
+ */
+export function selectAutoEnglishStrategy(userText = "", lang = "en") {
+  const s = String(userText || "").trim();
+  if (!s) return "glowup";
+  if (/(how to say|how do i say|say .+ in english|english walin|english walata|ingrisi)/i.test(s)) {
+    return "bridge";
+  }
+  if (/(roleplay|practice speaking|practice interview|order coffee|conversation practice|scene)/i.test(s)) {
+    return "roleplay";
+  }
+  if (/(shadow|pronunciation|repeat after|accent|speak smoothly|drill)/i.test(s)) {
+    return "shadow";
+  }
+  if (/(better word|vocab|vocabulary|native word|upgrade my word|idiom|slang)/i.test(s)) {
+    return "vocab";
+  }
+  return "glowup";
+}
+
+/**
  * Instant Offline Modern Spoken English Trainer (works with ZERO internet too!).
  */
 export function runOfflineEnglishCoach(text, lang = "en", strategyOverride = null) {
-  const profile = getEnglishCoachProfile();
-  const strategy = strategyOverride || profile.strategy || "glowup";
+  const strategy = strategyOverride || selectAutoEnglishStrategy(text, lang);
   const s = String(text || "").trim();
 
   // 1. Explicit Singlish/Sinhala -> Natural Spoken English Bridge
@@ -495,15 +516,11 @@ export function runOfflineEnglishCoach(text, lang = "en", strategyOverride = nul
 
 /**
  * Builds the Spoken English Trainer instruction block for NVIDIA NIM system prompts.
+ * Fully automated — Luka automatically adapts strategy to what the user needs with ZERO manual toggles!
  */
 export function buildEnglishCoachPromptAddon(userText, lang = "en") {
   const profile = getEnglishCoachProfile();
-  const explicit = isEnglishCoachingRequest(userText);
-  if (!profile.enabled && !explicit) return "";
-
-  const strategy = explicit && /(english walin|how to say|say .+ in english)/i.test(userText)
-    ? "bridge"
-    : profile.strategy || "glowup";
+  const strategy = selectAutoEnglishStrategy(userText, lang);
   const rank = computeEnglishCoachRank(profile.xp);
   const scenario = getActiveRoleplayScenario(profile.activeScenarioId);
 

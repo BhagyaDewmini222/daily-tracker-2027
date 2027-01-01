@@ -13,6 +13,7 @@ import {
   recordEnglishPractice,
   runOfflineEnglishCoach,
   saveEnglishCoachProfile,
+  selectAutoEnglishStrategy,
 } from "../src/domain/lukaEnglishCoach.js";
 import { APK_AI_CONFIG } from "../src/services/apkRuntimeConfig.js";
 import {
@@ -28,8 +29,12 @@ import {
   setSavedApkNvidiaKey,
 } from "../src/services/lukaNvidiaAi.js";
 import {
+  LUKA_CHIPMUNK_PITCH,
+  LUKA_ENGLISH_RATE,
+  LUKA_SINHALA_RATE,
   detectLanguageProfile,
   detectUserLanguage,
+  listenLukaVoiceCommand,
   sanitizeForCatSpeech,
   speakLukaCatVoice,
 } from "../src/services/lukaVoice.js";
@@ -84,8 +89,10 @@ test("APK 2: Bilingual Language Detection (English, Sinhala Script & Singlish) +
   // TTS is strictly APK-only (returns false on web!)
   assert.equal(await speakLukaCatVoice("Hello!", { win: null }), false);
 
-  // Inside APK: speaks with cute cat pitch (1.38) & auto-switches en-US / si-LK!
+  // Inside APK: speaks with slower chipmunk voice (pitch 1.82, rate 0.80-0.84) & auto-switches en-US / si-LK!
   const calls = [];
+  let startCount = 0;
+  let endCount = 0;
   const mockApkWin = {
     Capacitor: {
       isNativePlatform: () => true,
@@ -97,13 +104,24 @@ test("APK 2: Bilingual Language Detection (English, Sinhala Script & Singlish) +
       },
     },
   };
-  await speakLukaCatVoice("Meow! Good job queen! ✨", { win: mockApkWin, chirp: false });
+  await speakLukaCatVoice("Meow! Good job queen! ✨", {
+    win: mockApkWin,
+    chirp: false,
+    onStart: () => { startCount++; },
+    onEnd: () => { endCount++; },
+  });
   await speakLukaCatVoice("මියාව්! ඔයා නම් සුපිරි! 💜", { win: mockApkWin, chirp: false });
   assert.equal(calls.length, 2);
   assert.equal(calls[0].lang, "en-US");
-  assert.equal(calls[0].pitch, 1.38);
+  assert.equal(calls[0].pitch, LUKA_CHIPMUNK_PITCH);
+  assert.equal(calls[0].rate, LUKA_ENGLISH_RATE);
   assert.equal(calls[1].lang, "si-LK");
-  assert.equal(calls[1].pitch, 1.38);
+  assert.equal(calls[1].pitch, LUKA_CHIPMUNK_PITCH);
+  assert.equal(calls[1].rate, LUKA_SINHALA_RATE);
+  assert.ok(LUKA_CHIPMUNK_PITCH >= 1.75);
+  assert.ok(LUKA_ENGLISH_RATE <= 0.88 && LUKA_SINHALA_RATE <= 0.85);
+  assert.equal(startCount, 1);
+  assert.equal(endCount, 1);
 });
 
 test("APK 3: Direct English, Sinhala & Singlish Voice/Text App Management Commands Execute Safely", () => {
@@ -357,4 +375,55 @@ test("APK 7: Funny Modern Spoken English Trainer (Glow-Up, Shadow, Roleplay, Bri
     })
   );
   assert.equal(parsedTip.englishTip.native, "I'm totally wiped out today.");
+});
+
+test("APK 8: Popup-Free Background Listening, Auto Strategy Selection, Zero Manual Settings & Reactive Luka Animations", async () => {
+  globalThis.localStorage = createMemoryStorage();
+
+  // 1. Background voice recognition MUST use popup: false (NO Google listening popup!)
+  let receivedOpts = null;
+  const mockVoiceWin = {
+    Capacitor: {
+      isNativePlatform: () => true,
+      Plugins: {
+        SpeechRecognition: {
+          available: async () => ({ available: true }),
+          checkPermissions: async () => ({ speechRecognition: "granted" }),
+          addListener: async () => ({ remove: async () => {} }),
+          start: async (opts) => {
+            receivedOpts = opts;
+            return { matches: ["add water please"] };
+          },
+        },
+      },
+    },
+  };
+  const heard = await listenLukaVoiceCommand({ win: mockVoiceWin });
+  assert.equal(heard.ok, true);
+  assert.equal(heard.transcript, "add water please");
+  assert.equal(receivedOpts.popup, false, "Speech recognition must run in background with popup: false");
+
+  // 2. Automatic Spoken English strategy selection (zero manual switches needed!)
+  assert.equal(selectAutoEnglishStrategy("how to say mata kammali in english"), "bridge");
+  assert.equal(selectAutoEnglishStrategy("let's do a roleplay interview"), "roleplay");
+  assert.equal(selectAutoEnglishStrategy("give me a shadow pronunciation drill"), "shadow");
+  assert.equal(selectAutoEnglishStrategy("give me a better word vocab upgrade"), "vocab");
+  assert.equal(selectAutoEnglishStrategy("i very tired today"), "glowup");
+
+  // 3. Zero manual language chooser or manual coach clutter in catSpirit.js + all 5 reactive animations exist!
+  const catSrc = fs.readFileSync(path.join(ROOT, "src/views/catSpirit.js"), "utf8");
+  const cssSrc = fs.readFileSync(path.join(ROOT, "styles/app.css"), "utf8");
+  assert.ok(!catSrc.includes("data-spirit-lang"), "Manual EN/Sinhala switcher must be removed");
+  assert.ok(!catSrc.includes("data-coach-toggle"), "Manual coach toggle must be removed");
+  assert.ok(!catSrc.includes("data-coach-mode"), "Manual coach mode pills must be removed");
+  for (const cls of [
+    "luka-state-listening",
+    "luka-state-typing",
+    "luka-state-thinking",
+    "luka-state-speaking",
+    "luka-state-acting",
+  ]) {
+    assert.ok(catSrc.includes(cls), `catSpirit.js should trigger ${cls}`);
+    assert.ok(cssSrc.includes(`.${cls}`), `styles/app.css should animate .${cls}`);
+  }
 });

@@ -1,16 +1,22 @@
 /**
- * APK-Only Voice Commands (English + Sinhala) & Cute AI Cat Voice TTS for Luka.
+ * APK-Only Background Voice Commands (100% Auto English / Singlish / Sinhala)
+ * & Slower Cute Chipmunk AI Voice TTS for Luka.
  * - Strictly active ONLY inside the standalone Android APK (`isNativeAndroidApk() === true`).
- * - Uses native `@capacitor-community/speech-recognition` for reliable Android mic voice commands
- *   and `@capacitor-community/text-to-speech` tuned with a cute, playful high-pitched cat voice
- *   (`pitch: 1.38`, `rate: 1.08`) + soft synthesized meow-chirp intro!
- * - Auto-detects Sinhala (`සිංහල` + Singlish) vs English and mirrors the user's language cleanly.
+ * - Background listening (`popup: false`) -> ZERO Google popup dialog!
+ * - Chipmunk voice (`pitch: 1.82`) at a slower, crystal-clear speaking speed (`rate: 0.80–0.84`)
+ *   + bright chipmunk-kitten double-chirp intro!
+ * - Automatically detects English, Broken English, Singlish (all styles), and Sinhala (`සිංහල`).
  */
 
 import { isNativeAndroidApk } from "./nativeAndroid.js";
 
+export const LUKA_CHIPMUNK_PITCH = 1.82;
+export const LUKA_ENGLISH_RATE = 0.84;
+export const LUKA_SINHALA_RATE = 0.80;
+
 const VOICE_OUT_KEY = "my2027_apk_luka_voice_out_v1";
 const VOICE_LANG_KEY = "my2027_apk_luka_voice_lang_v1";
+const AUTO_LAST_LANG_KEY = "my2027_apk_luka_last_lang_v1";
 
 const SINHALA_UNICODE_RE = /[\u0D80-\u0DFF]/;
 
@@ -120,7 +126,26 @@ export function setVoiceInputLang(lang) {
 }
 
 /**
- * Soft, adorable synthesized Web Audio kitten meow-chirp played right before Luka speaks!
+ * Automatically selects the smartest background recognition locale with ZERO manual switcher:
+ * - If the user was just speaking/typing Sinhala script, listens in `si-LK`.
+ * - Otherwise uses `en-US` (which understands English, Broken English, and phonetic Singlish!).
+ */
+export function getAutoVoiceLocale() {
+  try {
+    if (typeof localStorage !== "undefined") {
+      if (localStorage.getItem(AUTO_LAST_LANG_KEY) === "si") return "si-LK";
+    }
+    if (typeof navigator !== "undefined" && /^si\b/i.test(navigator.language || "")) {
+      return "si-LK";
+    }
+  } catch {
+    // ignore
+  }
+  return "en-US";
+}
+
+/**
+ * Bright, adorable synthesized Web Audio chipmunk-kitten double-chirp played before Luka speaks!
  */
 export function playCuteCatChirp() {
   if (typeof window === "undefined") return;
@@ -132,17 +157,18 @@ export function playCuteCatChirp() {
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = "triangle";
-    osc.frequency.setValueAtTime(640, now);
-    osc.frequency.exponentialRampToValueAtTime(1020, now + 0.065);
-    osc.frequency.exponentialRampToValueAtTime(780, now + 0.14);
+    osc.frequency.setValueAtTime(880, now);
+    osc.frequency.exponentialRampToValueAtTime(1620, now + 0.055);
+    osc.frequency.exponentialRampToValueAtTime(1180, now + 0.11);
+    osc.frequency.exponentialRampToValueAtTime(1520, now + 0.16);
     gain.gain.setValueAtTime(0.001, now);
-    gain.gain.linearRampToValueAtTime(0.055, now + 0.02);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+    gain.gain.linearRampToValueAtTime(0.05, now + 0.018);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
     osc.connect(gain);
     gain.connect(ctx.destination);
     osc.start(now);
-    osc.stop(now + 0.17);
-    setTimeout(() => ctx.close().catch(() => {}), 260);
+    osc.stop(now + 0.19);
+    setTimeout(() => ctx.close().catch(() => {}), 280);
   } catch {
     // Ignore autoplay errors
   }
@@ -173,8 +199,9 @@ export async function requestMicPermission(win = typeof window !== "undefined" ?
 }
 
 /**
- * Speaks Luka's reply using a cute, lively, higher-pitched cat voice (APK-only!).
+ * Speaks Luka's reply using a cute, playful CHIPMUNK voice at a slower, super-clear speed (APK-only!).
  * Automatically speaks Sinhala (`si-LK`) when text contains Sinhala script and English (`en-US`) otherwise.
+ * Fires `onStart` / `onEnd` callbacks so Luka's animated mouth & paws move in exact sync with speech!
  */
 export async function speakLukaCatVoice(text, opts = {}) {
   const win = opts.win ?? (typeof window !== "undefined" ? window : null);
@@ -186,31 +213,53 @@ export async function speakLukaCatVoice(text, opts = {}) {
 
   const isSinhala = SINHALA_UNICODE_RE.test(clean) || opts.lang === "si" || opts.lang === "si-LK";
   const ttsLang = isSinhala ? "si-LK" : "en-US";
+  const rate = isSinhala ? LUKA_SINHALA_RATE : LUKA_ENGLISH_RATE;
+  const pitch = LUKA_CHIPMUNK_PITCH;
   if (opts.chirp !== false) playCuteCatChirp();
+
+  const notifyStart = () => {
+    try {
+      opts.onStart?.();
+    } catch {
+      // ignore
+    }
+  };
+  const notifyEnd = () => {
+    try {
+      opts.onEnd?.();
+    } catch {
+      // ignore
+    }
+  };
 
   const TTS = win?.Capacitor?.Plugins?.TextToSpeech;
   if (TTS && typeof TTS.speak === "function") {
+    notifyStart();
     try {
       await TTS.stop?.().catch?.(() => {});
       await TTS.speak({
         text: clean,
         lang: ttsLang,
-        rate: isSinhala ? 1.02 : 1.08,
-        pitch: 1.38, // adorable playful cute cat pitch!
+        rate,
+        pitch,
         volume: 1.0,
         category: "ambient",
       });
+      notifyEnd();
       return true;
     } catch {
-      // If phone lacks si-LK voice pack, retry cleanly with default English voice
+      // If phone lacks si-LK voice pack, retry cleanly with default English chipmunk voice
       if (ttsLang === "si-LK") {
         try {
-          await TTS.speak({ text: clean, lang: "en-US", rate: 1.05, pitch: 1.35, volume: 1.0 });
+          await TTS.speak({ text: clean, lang: "en-US", rate: LUKA_ENGLISH_RATE, pitch, volume: 1.0 });
+          notifyEnd();
           return true;
         } catch {
+          notifyEnd();
           return false;
         }
       }
+      notifyEnd();
       return false;
     }
   }
@@ -221,11 +270,15 @@ export async function speakLukaCatVoice(text, opts = {}) {
       win.speechSynthesis.cancel();
       const u = new SpeechSynthesisUtterance(clean);
       u.lang = ttsLang;
-      u.pitch = 1.38;
-      u.rate = 1.06;
+      u.pitch = pitch;
+      u.rate = rate;
+      u.onstart = notifyStart;
+      u.onend = notifyEnd;
+      u.onerror = notifyEnd;
       win.speechSynthesis.speak(u);
       return true;
     } catch {
+      notifyEnd();
       return false;
     }
   }
@@ -245,18 +298,33 @@ export async function stopLukaCatVoice(win = typeof window !== "undefined" ? win
   }
 }
 
+export async function stopLukaVoiceListening(win = typeof window !== "undefined" ? window : null) {
+  try {
+    await win?.Capacitor?.Plugins?.SpeechRecognition?.stop?.();
+  } catch {
+    // ignore
+  }
+}
+
 /**
- * Listens for a direct voice command inside the Android APK (English or Sinhala!).
+ * Listens SILENTLY IN THE BACKGROUND inside the Android APK (`popup: false`) —
+ * ZERO ugly Google listening popup window! Luka's own animated ears & soundwaves react live.
  */
-export async function listenLukaVoiceCommand({ lang, win = typeof window !== "undefined" ? window : null } = {}) {
+export async function listenLukaVoiceCommand({
+  lang,
+  onSpeechStart,
+  onSpeechEnd,
+  win = typeof window !== "undefined" ? window : null,
+} = {}) {
   if (!isNativeAndroidApk(win)) {
     return { ok: false, error: "Voice commands are available in the Android APK." };
   }
 
-  const language = lang || getVoiceInputLang();
+  const language = lang || getAutoVoiceLocale();
   const SR = win?.Capacitor?.Plugins?.SpeechRecognition;
 
   if (SR && typeof SR.start === "function") {
+    let stateHandle = null;
     try {
       const avail = await SR.available?.();
       if (avail && avail.available === false) {
@@ -271,20 +339,40 @@ export async function listenLukaVoiceCommand({ lang, win = typeof window !== "un
       }
 
       await stopLukaCatVoice(win);
+
+      if (typeof SR.addListener === "function") {
+        try {
+          stateHandle = await SR.addListener("listeningState", (ev) => {
+            if (ev?.status === "started") onSpeechStart?.();
+            else if (ev?.status === "stopped") onSpeechEnd?.();
+          });
+        } catch {
+          // ignore if mock plugin omits addListener
+        }
+      }
+
+      // popup: false -> runs invisibly in background with ZERO Google popup modal!
       const result = await SR.start({
         language,
-        maxResults: 3,
-        prompt: language === "si-LK" ? "ලූකාට කියන්න… 🐾" : "Talk to Luka… 🐾",
+        maxResults: 5,
         partialResults: false,
-        popup: true,
+        popup: false,
       });
-      const transcript = String(result?.matches?.[0] || "").trim();
+      const matches = Array.isArray(result?.matches) ? result.matches : [];
+      const transcript = String(matches[0] || "").trim();
       if (!transcript) {
-        return { ok: false, error: "Luka didn't catch that — try speaking again!" };
+        return { ok: false, error: "Luka didn't catch that — tap 🎤 and speak again!" };
       }
-      return { ok: true, transcript, language };
+      return { ok: true, transcript, matches, language };
     } catch (err) {
-      return { ok: false, error: err?.message || "Voice listening cancelled." };
+      return { ok: false, error: err?.message || "Voice listening stopped." };
+    } finally {
+      try {
+        await stateHandle?.remove?.();
+      } catch {
+        // ignore
+      }
+      onSpeechEnd?.();
     }
   }
 
@@ -299,7 +387,9 @@ export async function listenLukaVoiceCommand({ lang, win = typeof window !== "un
       const rec = new WebSR();
       rec.lang = language;
       rec.interimResults = false;
-      rec.maxAlternatives = 1;
+      rec.maxAlternatives = 3;
+      rec.onstart = () => onSpeechStart?.();
+      rec.onend = () => onSpeechEnd?.();
       rec.onresult = (e) => {
         const transcript = String(e.results?.[0]?.[0]?.transcript || "").trim();
         resolve(transcript ? { ok: true, transcript, language } : { ok: false, error: "Didn't catch that." });
@@ -307,6 +397,7 @@ export async function listenLukaVoiceCommand({ lang, win = typeof window !== "un
       rec.onerror = () => resolve({ ok: false, error: "Could not hear voice clearly." });
       rec.start();
     } catch {
+      onSpeechEnd?.();
       resolve({ ok: false, error: "Could not start microphone." });
     }
   });

@@ -4249,22 +4249,195 @@ html[data-perf="lite"] .cat-spirit-btn .spirit-svg {
   50% { transform: scale(1.18); }
 }
 
-/* APK-Only Spoken English Trainer Strip & Glow-Up Card inside Luka Menu */
-.luka-coach-strip {
-  margin-bottom: 9px;
-  padding: 8px 9px;
-  border-radius: 10px;
-  background: rgba(24, 9, 44, 0.78);
-  border: 1px solid rgba(192, 132, 252, 0.32);
+/* Live Reactive Mini-Figure Animations for Luka (Listening, Typing, Thinking, Speaking, Acting!) */
+.luka-soundwaves,
+.luka-think-dots,
+.luka-cast-ring,
+.luka-mouth-talk {
+  opacity: 0;
+  pointer-events: none;
 }
 
-.luka-coach-strip .coach-on,
-.luka-coach-strip .coach-pill-active {
-  background: linear-gradient(135deg, rgba(147, 51, 234, 0.42), rgba(232, 121, 249, 0.25));
-  border-color: rgba(232, 121, 249, 0.72);
-  color: #ffffff;
+/* 1. Listening Silently in Background (radar soundwaves + perked attentive ears + lean!) */
+.luka-state-listening .luka-soundwaves {
+  opacity: 1;
 }
 
+.luka-state-listening .luka-wave-1 {
+  transform-origin: 40px 40px;
+  animation: lukaRadarWave 1.35s ease-out infinite;
+}
+
+.luka-state-listening .luka-wave-2 {
+  transform-origin: 40px 40px;
+  animation: lukaRadarWave 1.35s ease-out 0.55s infinite;
+}
+
+.luka-heard-speech .luka-wave-1,
+.luka-heard-speech .luka-wave-2 {
+  animation-duration: 0.72s;
+}
+
+.luka-state-listening .luka-ear-l {
+  transform-origin: 27px 29px;
+  animation: lukaEarPerkL 650ms ease-in-out infinite;
+}
+
+.luka-state-listening .luka-ear-r {
+  transform-origin: 53px 29px;
+  animation: lukaEarPerkR 650ms ease-in-out infinite;
+}
+
+.luka-state-listening .spirit-body-group {
+  transform-origin: 40px 48px;
+  animation: lukaListenLean 1.1s ease-in-out infinite;
+}
+
+/* 2. Texting / Typing Reaction (curious head tilt + rapid excited paw taps + reading dots!) */
+.luka-state-typing .luka-think-dots,
+.luka-state-thinking .luka-think-dots {
+  opacity: 1;
+}
+
+.luka-state-typing .luka-dot-1,
+.luka-state-thinking .luka-dot-1 {
+  animation: lukaDotBounce 720ms ease-in-out infinite;
+}
+
+.luka-state-typing .luka-dot-2,
+.luka-state-thinking .luka-dot-2 {
+  animation: lukaDotBounce 720ms ease-in-out 140ms infinite;
+}
+
+.luka-state-typing .luka-dot-3,
+.luka-state-thinking .luka-dot-3 {
+  animation: lukaDotBounce 720ms ease-in-out 280ms infinite;
+}
+
+.luka-state-typing .mina-paw-l {
+  transform-origin: 33px 61px;
+  animation: lukaPawTap 260ms ease-in-out infinite;
+}
+
+.luka-state-typing .mina-paw-r {
+  transform-origin: 47px 61px;
+  animation: lukaPawTap 260ms ease-in-out 130ms infinite;
+}
+
+.luka-state-typing .spirit-pupils {
+  animation: lukaEyesScan 560ms ease-in-out infinite;
+}
+
+/* 3. Thinking / AI Processing Motion */
+.luka-state-thinking .spirit-body-group {
+  transform-origin: 40px 46px;
+  animation: lukaThinkFloat 920ms ease-in-out infinite;
+}
+
+/* 4. Speaking Aloud (Cute Chattering Chipmunk Mouth + Floating Notes + Bouncy Rhythm!) */
+.luka-state-speaking .luka-mouth-talk {
+  opacity: 1;
+}
+
+.luka-state-speaking .luka-mouth-open {
+  transform-origin: 40px 44.8px;
+  animation: lukaChipmunkChatter 210ms ease-in-out infinite;
+}
+
+.luka-state-speaking .luka-note-1 {
+  animation: lukaNoteFloat 900ms ease-out infinite;
+}
+
+.luka-state-speaking .luka-note-2 {
+  animation: lukaNoteFloat 1050ms ease-out 320ms infinite;
+}
+
+.luka-state-speaking .spirit-body-group {
+  transform-origin: 40px 54px;
+  animation: lukaSpeakBounce 380ms ease-in-out infinite;
+}
+
+/* 5. Automating an App Action (Witch-Cast Magic Spin & Burst!) */
+.luka-state-acting .luka-cast-ring {
+  opacity: 1;
+  transform-origin: 40px 42px;
+  animation: lukaCastSpin 880ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.luka-state-acting .spirit-body-group {
+  transform-origin: 40px 46px;
+  animation: lukaActLeap 680ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes lukaRadarWave {
+  0% { transform: scale(0.86); opacity: 0.92; }
+  100% { transform: scale(1.26); opacity: 0; }
+}
+
+@keyframes lukaEarPerkL {
+  0%, 100% { transform: rotate(0deg); }
+  50% { transform: rotate(-10deg) translateY(-1.5px); }
+}
+
+@keyframes lukaEarPerkR {
+  0%, 100% { transform: rotate(0deg); }
+  50% { transform: rotate(10deg) translateY(-1.5px); }
+}
+
+@keyframes lukaListenLean {
+  0%, 100% { transform: rotate(-3deg) scale(1.02); }
+  50% { transform: rotate(3deg) scale(1.05); }
+}
+
+@keyframes lukaDotBounce {
+  0%, 100% { transform: translateY(0); opacity: 0.5; }
+  50% { transform: translateY(-4px); opacity: 1; }
+}
+
+@keyframes lukaPawTap {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-3px); }
+}
+
+@keyframes lukaEyesScan {
+  0%, 100% { transform: translateX(-1.3px); }
+  50% { transform: translateX(1.3px); }
+}
+
+@keyframes lukaThinkFloat {
+  0%, 100% { transform: translateY(0) rotate(-4deg); }
+  50% { transform: translateY(-4px) rotate(4deg); }
+}
+
+@keyframes lukaChipmunkChatter {
+  0%, 100% { transform: scaleY(0.35) scaleX(0.92); }
+  50% { transform: scaleY(1.18) scaleX(1.06); }
+}
+
+@keyframes lukaNoteFloat {
+  0% { transform: translateY(4px) scale(0.75); opacity: 0; }
+  35% { opacity: 1; }
+  100% { transform: translateY(-11px) scale(1.12); opacity: 0; }
+}
+
+@keyframes lukaSpeakBounce {
+  0%, 100% { transform: translateY(0) scale(1); }
+  50% { transform: translateY(-2.4px) scale(1.03); }
+}
+
+@keyframes lukaCastSpin {
+  0% { transform: scale(0.65) rotate(0deg); opacity: 1; }
+  100% { transform: scale(1.32) rotate(160deg); opacity: 0; }
+}
+
+@keyframes lukaActLeap {
+  0% { transform: translateY(0) scale(1); }
+  35% { transform: translateY(-8px) scale(1.12) rotate(-6deg); }
+  70% { transform: translateY(-3px) scale(1.05) rotate(5deg); }
+  100% { transform: translateY(0) scale(1); }
+}
+
+/* Smooth English Glow-Up Card inside Luka Menu */
 .luka-en-tip-box {
   margin-top: 8px;
   padding: 8px 9px;
