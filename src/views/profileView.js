@@ -13,6 +13,7 @@ import {
   setSavedApkNvidiaKey,
 } from "../services/lukaNvidiaAi.js";
 import {
+  getLastVoiceDiagnostic,
   getVoiceInputLang,
   isLukaVoiceOutputEnabled,
   setLukaVoiceOutputEnabled,
@@ -473,9 +474,10 @@ export function renderProfileView(container, store) {
       { force: true, lang: isSi ? "si" : "en" }
     );
     if (out) {
+      const diag = getLastVoiceDiagnostic();
       out.textContent = ok
-        ? "✓ Luka chipmunk voice played! (Check Media volume if quiet)"
-        : "⚠ Phone TTS engine unavailable — check Android Text-to-Speech settings.";
+        ? `✓ Luka Alvin voice played via ${diag.engine} (${diag.voice || "default"})${diag.error ? ` · note: ${diag.error}` : ""}`
+        : `⚠ Voice failed: ${diag.error || "Check Android Text-to-Speech settings"}`;
     }
   });
 

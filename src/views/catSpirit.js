@@ -39,6 +39,7 @@ import {
   parseLocalVoiceOrTextCommand,
 } from "../services/lukaAgentActions.js";
 import {
+  getLastVoiceDiagnostic,
   getVoiceInputLang,
   isLukaVoiceOutputEnabled,
   listenLukaVoiceCommand,
@@ -734,6 +735,21 @@ export class BlackCatSpirit {
         this.dockEl?.classList.remove("luka-state-typing");
       }, 1150);
     });
+
+    // Reactive Mini-Figure Typing Motion (bound ONCE in mount!): Luka perks up & taps paws when typing!
+    if (!this.typingListenerBound) {
+      this.typingListenerBound = true;
+      document.addEventListener("input", (e) => {
+        const tag = e.target?.tagName;
+        if (tag !== "INPUT" && tag !== "TEXTAREA") return;
+        if (this.beastMode || this.isSleeping()) return;
+        this.dockEl?.classList.add("luka-state-typing");
+        clearTimeout(this.typingAnimTimer);
+        this.typingAnimTimer = setTimeout(() => {
+          this.dockEl?.classList.remove("luka-state-typing");
+        }, 1150);
+      });
+    }
 
     this.captureSnapshot();
     this.bindInteractions();
@@ -1683,12 +1699,19 @@ export class BlackCatSpirit {
       speakAloud: false,
     });
     if (spokenOut && isLukaVoiceOutputEnabled()) {
-      speakLukaCatVoice(spokenOut, {
-        lang: res.lang,
-        force: true,
-        onStart: () => this.setSpeakingMotion(true),
-        onEnd: () => this.setSpeakingMotion(false),
-      });
+      setTimeout(() => {
+        speakLukaCatVoice(spokenOut, {
+          lang: res.lang,
+          force: true,
+          onStart: () => this.setSpeakingMotion(true),
+          onEnd: () => this.setSpeakingMotion(false),
+        }).then((ok) => {
+          if (!ok) {
+            const d = getLastVoiceDiagnostic();
+            if (d.error) this.store.notifyToast(`Voice: ${d.error}`, { tone: "error" });
+          }
+        });
+      }, 120);
     }
     if (this.open) {
       this.renderPopover();
@@ -1842,18 +1865,6 @@ export class BlackCatSpirit {
         trackIgnore: false,
       });
     }
-
-    // Reactive Mini-Figure Typing Motion: Luka perks up, tilts & taps paws whenever user types anywhere!
-    document.addEventListener("input", (e) => {
-      const tag = e.target?.tagName;
-      if (tag !== "INPUT" && tag !== "TEXTAREA") return;
-      if (this.beastMode || this.isSleeping()) return;
-      this.dockEl?.classList.add("luka-state-typing");
-      clearTimeout(this.typingAnimTimer);
-      this.typingAnimTimer = setTimeout(() => {
-        this.dockEl?.classList.remove("luka-state-typing");
-      }, 1150);
-    });
 
     this.captureSnapshot();
   }
@@ -2373,6 +2384,11 @@ export class BlackCatSpirit {
             force: true,
             onStart: () => this.setSpeakingMotion(true),
             onEnd: () => this.setSpeakingMotion(false),
+          }).then((ok) => {
+            if (!ok) {
+              const d = getLastVoiceDiagnostic();
+              if (d.error) this.store.notifyToast(`Voice: ${d.error}`, { tone: "error" });
+            }
           });
         }
       } else {

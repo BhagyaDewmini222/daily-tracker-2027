@@ -35,6 +35,7 @@ import {
   LUKA_SINHALA_RATE,
   detectLanguageProfile,
   detectUserLanguage,
+  getLastVoiceDiagnostic,
   listenLukaVoiceCommand,
   pickBestTranscriptCandidate,
   sanitizeForCatSpeech,
@@ -681,28 +682,66 @@ test("APK 10: Full Autonomous App CRUD (Timetable Create/Edit/Delete, Multi-Acti
   assert.ok(pluginJava.includes("public void postJson(PluginCall call)"));
   assert.ok(pluginJava.includes("public void speakChipmunk(PluginCall call)"));
   assert.ok(pluginJava.includes("selectBoyChipmunkVoice"));
+  assert.ok(pluginJava.includes("KEY_FEATURE_NOT_INSTALLED"), "Must skip uninstalled Android TTS voices");
+  assert.ok(pluginJava.includes("handleTtsUtteranceError"), "Must auto-retry on async TTS onError");
+  assert.ok(pluginJava.includes("MODE_NORMAL"), "Must reset AudioManager mode to speaker after mic");
   assert.ok(pluginJava.includes("USAGE_MEDIA"));
   assert.ok(pluginJava.includes("requestMediaAudioFocus"));
 
-  // Verify speakLukaCatVoice prioritizes native LukaSpeech.speakChipmunk over community TTS!
+  // Verify full live conversation flow (voice listen -> NVIDIA AI -> native Alvin TTS playback + diagnostic!)
   const nativeTtsCalls = [];
-  const nativeTtsWin = {
+  const fullLiveWin = {
     Capacitor: {
       isNativePlatform: () => true,
       Plugins: {
         LukaSpeech: {
+          available: async () => ({ available: true }),
+          checkPermissions: async () => ({ microphone: "granted" }),
+          addListener: async () => ({ remove: async () => {} }),
+          startBilingual: async () => ({ matches: ["how are you Luka"], language: "en-US" }),
+          postJson: async () => ({
+            status: 200,
+            body: JSON.stringify({
+              choices: [
+                {
+                  message: {
+                    content: JSON.stringify({
+                      replyLang: "en",
+                      reply: "Doing awesome! Ready to crush today together?",
+                      spoken: "Doing awesome! Ready to crush today together?",
+                      emotion: "giggle",
+                      actions: [],
+                    }),
+                  },
+                },
+              ],
+            }),
+          }),
           speakChipmunk: async (opts) => {
             nativeTtsCalls.push(opts);
-            return { ok: true };
+            return { ok: true, voice: "en-us-x-tpd-local" };
           },
         },
       },
     },
   };
-  assert.equal(await speakLukaCatVoice("Hello bestie!", { win: nativeTtsWin, chirp: false }), true);
+  setSavedApkNvidiaKey("nvapi-mock-key-0123456789abcdef0123456789");
+  const heardLive = await listenLukaVoiceCommand({ win: fullLiveWin });
+  assert.equal(heardLive.ok, true);
+  const aiLive = await askLukaSmart(heardLive.transcript, store.state, store.ui, { win: fullLiveWin, store });
+  assert.equal(aiLive.poweredBy, "nvidia-ai");
+  const spokeOk = await speakLukaCatVoice(aiLive.spoken || aiLive.reply, {
+    win: fullLiveWin,
+    lang: aiLive.lang,
+    force: true,
+    chirp: false,
+  });
+  assert.equal(spokeOk, true);
   assert.equal(nativeTtsCalls.length, 1);
   assert.equal(nativeTtsCalls[0].lang, "en-US");
   assert.equal(nativeTtsCalls[0].pitch, LUKA_CHIPMUNK_PITCH);
+  assert.equal(getLastVoiceDiagnostic().engine, "native-alvin");
+  assert.equal(getLastVoiceDiagnostic().voice, "en-us-x-tpd-local");
 
   let nativePostPayload = null;
   const nativeHttpWin = {

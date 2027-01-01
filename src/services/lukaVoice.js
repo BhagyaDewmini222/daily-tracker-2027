@@ -263,24 +263,40 @@ export async function requestMicPermission(win = typeof window !== "undefined" ?
   }
 }
 
+let lastVoiceDiagnostic = { engine: "none", voice: "", error: "" };
+
+export function getLastVoiceDiagnostic() {
+  return { ...lastVoiceDiagnostic };
+}
+
 /**
- * Speaks Luka's reply using a cute, playful CHIPMUNK voice at a slower, super-clear speed (APK-only!).
+ * Speaks Luka's reply using an Alvin-style boy chipmunk voice at a slower, super-clear speed (APK-only!).
  * Automatically speaks Sinhala (`si-LK`) when text contains Sinhala script and English (`en-US`) otherwise.
  * Fires `onStart` / `onEnd` callbacks so Luka's animated mouth & paws move in exact sync with speech!
  */
 export async function speakLukaCatVoice(text, opts = {}) {
   const win = opts.win ?? (typeof window !== "undefined" ? window : null);
-  if (!isNativeAndroidApk(win)) return false;
-  if (!opts.force && !isLukaVoiceOutputEnabled()) return false;
+  if (!isNativeAndroidApk(win)) {
+    lastVoiceDiagnostic = { engine: "none", voice: "", error: "Not in Android APK" };
+    return false;
+  }
+  if (!opts.force && !isLukaVoiceOutputEnabled()) {
+    lastVoiceDiagnostic = { engine: "muted", voice: "", error: "Voice output muted" };
+    return false;
+  }
 
   const clean = sanitizeForCatSpeech(text);
-  if (!clean) return false;
+  if (!clean) {
+    lastVoiceDiagnostic = { engine: "none", voice: "", error: "Empty sanitized text" };
+    return false;
+  }
 
   // Always match the ACTUAL script of Luka's spoken text so English replies NEVER get read in si-LK!
   const isSinhala = SINHALA_UNICODE_RE.test(clean);
   const ttsLang = isSinhala ? "si-LK" : "en-US";
   const rate = isSinhala ? LUKA_SINHALA_RATE : LUKA_ENGLISH_RATE;
   const pitch = LUKA_CHIPMUNK_PITCH;
+  const errs = [];
 
   const notifyStart = () => {
     try {
@@ -298,22 +314,47 @@ export async function speakLukaCatVoice(text, opts = {}) {
   };
 
   // 1. Primary (Android APK): Direct Native Alvin Boy-Chipmunk Speaker TTS (`LukaSpeech.speakChipmunk`)
-  // NOTE: Skip WebView AudioContext chirp when using native TTS so WebView never competes for Android AudioFocus!
   const LukaNative = win?.Capacitor?.Plugins?.LukaSpeech;
   if (LukaNative && typeof LukaNative.speakChipmunk === "function") {
     notifyStart();
     try {
-      await LukaNative.speakChipmunk({
+      const res = await LukaNative.speakChipmunk({
         text: clean,
         lang: ttsLang,
         rate,
         pitch,
       });
+      lastVoiceDiagnostic = {
+        engine: "native-alvin",
+        voice: res?.voice || "default",
+        error: "",
+      };
       notifyEnd();
       return true;
-    } catch {
+    } catch (err) {
+      errs.push(`NativeTTS: ${err?.message || "err"}`);
       notifyEnd();
-      // Fall through cleanly to community TextToSpeech plugin!
+    }
+  } else if (win?.Capacitor && typeof win.Capacitor.nativePromise === "function") {
+    // Secondary direct native bridge call in case Plugins proxy wasn't hydrated yet
+    notifyStart();
+    try {
+      const res = await win.Capacitor.nativePromise("LukaSpeech", "speakChipmunk", {
+        text: clean,
+        lang: ttsLang,
+        rate,
+        pitch,
+      });
+      lastVoiceDiagnostic = {
+        engine: "native-alvin-bridge",
+        voice: res?.voice || "default",
+        error: "",
+      };
+      notifyEnd();
+      return true;
+    } catch (err) {
+      errs.push(`NativeBridgeTTS: ${err?.message || "err"}`);
+      notifyEnd();
     }
   }
 
@@ -332,15 +373,18 @@ export async function speakLukaCatVoice(text, opts = {}) {
         pitch,
         volume: 1.0,
       });
+      lastVoiceDiagnostic = { engine: "community-tts", voice: ttsLang, error: "" };
       notifyEnd();
       return true;
-    } catch {
-      // Retry with safe default English locale if si-LK or en-US pack rejected
+    } catch (err1) {
+      errs.push(`CommTTS(${ttsLang}): ${err1?.message || "err"}`);
       try {
-        await TTS.speak({ text: clean, lang: "en-US", rate: LUKA_ENGLISH_RATE, pitch: 1.45, volume: 1.0 });
+        await TTS.speak({ text: clean, lang: "en-US", rate: LUKA_ENGLISH_RATE, pitch: 1.55, volume: 1.0 });
+        lastVoiceDiagnostic = { engine: "community-tts-en", voice: "en-US", error: "" };
         notifyEnd();
         return true;
-      } catch {
+      } catch (err2) {
+        errs.push(`CommTTS(en): ${err2?.message || "err"}`);
         notifyEnd();
       }
     }
@@ -358,12 +402,16 @@ export async function speakLukaCatVoice(text, opts = {}) {
       u.onend = notifyEnd;
       u.onerror = notifyEnd;
       win.speechSynthesis.speak(u);
+      lastVoiceDiagnostic = { engine: "webview-speech", voice: ttsLang, error: errs.join(" | ") };
       return true;
-    } catch {
+    } catch (err) {
+      errs.push(`WebSpeech: ${err?.message || "err"}`);
       notifyEnd();
+      lastVoiceDiagnostic = { engine: "failed", voice: "", error: errs.join(" | ") };
       return false;
     }
   }
+  lastVoiceDiagnostic = { engine: "failed", voice: "", error: errs.join(" | ") || "No TTS engine" };
   return false;
 }
 
