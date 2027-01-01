@@ -30,6 +30,7 @@ import {
   askLukaSmart,
   clearLukaAiHistory,
   generateLukaAiIdleThought,
+  getActiveAiProviderInfo,
   getLastUserLanguage,
   getLukaChatHistory,
   isLukaNvidiaAiReady,
@@ -1215,14 +1216,24 @@ export class BlackCatSpirit {
   }
 
   startRealCatLoop() {
-    const tick = () => {
+    const mq = typeof window !== "undefined" ? window.matchMedia?.("(prefers-reduced-motion: reduce)") : null;
+    this.prefersReducedMotion = Boolean(mq?.matches);
+    mq?.addEventListener?.("change", (e) => {
+      this.prefersReducedMotion = Boolean(e.matches);
+    });
+
+    let lastTickTs = 0;
+    const tick = (ts) => {
       this.rafId = requestAnimationFrame(tick);
       if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
 
+      // Throttle idle/caught mobile frames to ~30fps so mobile scrolling & typing stay buttery-smooth!
+      const isIdleStatic = !this.isMovingToWaypoint && !this.moveUnlocked && !this.beastMode;
+      if (this.isCoarsePointer && isIdleStatic && ts - lastTickTs < 34) return;
+      lastTickTs = ts;
+
       const now = Date.now();
-      const reduced =
-        window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches ||
-        this.store.state.profile.ambientMotion === false;
+      const reduced = this.prefersReducedMotion || this.store.state.profile.ambientMotion === false;
 
       if (!this.moveUnlocked) {
         if (this.beastMode) {
@@ -2306,6 +2317,7 @@ export class BlackCatSpirit {
     const sleeping = this.isSleeping();
 
     const isApk = isNativeAndroidApk();
+    const activeAiInfo = isApk ? getActiveAiProviderInfo() : null;
     const voiceLang = isApk ? getVoiceInputLang() : "en-US";
     const coach = isApk ? getEnglishCoachProfile() : null;
     const coachRank = coach ? computeEnglishCoachRank(coach.xp) : null;
@@ -2324,7 +2336,13 @@ export class BlackCatSpirit {
         <div class="actions" style="gap:6px">
           ${icon("Sparkle", 15)}
           <strong>Luka AI</strong>
-          ${isLukaNvidiaAiReady() ? `<span class="badge badge-ok" title="550B Frontier AI Active">550B</span>` : ""}
+          ${
+            isLukaNvidiaAiReady() && activeAiInfo
+              ? `<span class="badge badge-ok" title="${esc(activeAiInfo.name)} · ${esc(activeAiInfo.primaryModel)}">${esc(
+                  activeAiInfo.shortBadge
+                )}</span>`
+              : ""
+          }
           ${coachRank ? `<span class="badge" title="Spoken English Fluency Rank">${esc(coachRank.title)}</span>` : `<span class="badge tabular" title="Luka's affection">♥ ${affection}</span>`}
         </div>
         <div class="actions" style="gap:4px">
@@ -2567,6 +2585,7 @@ export class BlackCatSpirit {
     });
     this.popoverEl.querySelector("#askLukaForm")?.addEventListener("submit", async (e) => {
       e.preventDefault();
+      if (this.chatThinking) return;
       const inp = this.popoverEl.querySelector("#askLukaInput");
       const q = (inp?.value || "").trim();
       if (!q) return;

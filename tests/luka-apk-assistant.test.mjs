@@ -966,3 +966,170 @@ test("APK 12: Motioned Graphical Insights, Custom Arcane Date/Month Pickers (Zer
   assert.equal(hit5.stage, "beast-rage");
   assert.equal(hit5.triggerBeast, true);
 });
+
+test("APK 13: Universal 6-Provider Single-Active-Key AI Engine (Google Gemini, OpenAI, DeepSeek, Claude, Grok, NVIDIA)", async () => {
+  globalThis.localStorage = createMemoryStorage();
+  clearLukaAiHistory();
+
+  const {
+    AI_PROVIDERS,
+    buildProviderRequest,
+    detectAiProviderFromKey,
+    disconnectApkAiKey,
+    getActiveAiProviderInfo,
+    getSavedApkAiKey,
+    isLukaAiReady,
+    setSavedApkAiKey,
+  } = await import("../src/services/lukaNvidiaAi.js");
+
+  // 1. Auto-detect all 6 providers & optimal models
+  assert.equal(detectAiProviderFromKey("AIzaSyAbCdEfGhIjKlMnOpQrStUvWxYz123456")?.id, "google");
+  assert.equal(detectAiProviderFromKey("AIzaSyAbCdEfGhIjKlMnOpQrStUvWxYz123456")?.primaryModel, "gemini-2.5-flash");
+  assert.equal(detectAiProviderFromKey("sk-proj-AbCdEf1234567890AbCdEf1234567890")?.id, "openai");
+  assert.equal(detectAiProviderFromKey("sk-proj-AbCdEf1234567890AbCdEf1234567890")?.primaryModel, "gpt-4.1-mini");
+  assert.equal(detectAiProviderFromKey("sk-0123456789abcdef0123456789abcdef")?.id, "deepseek");
+  assert.equal(detectAiProviderFromKey("sk-0123456789abcdef0123456789abcdef")?.primaryModel, "deepseek-chat");
+  assert.equal(detectAiProviderFromKey("sk-ant-api03-1234567890abcdefghij")?.id, "claude");
+  assert.equal(detectAiProviderFromKey("sk-ant-api03-1234567890abcdefghij")?.primaryModel, "claude-sonnet-4-20250514");
+  assert.equal(detectAiProviderFromKey("xai-1234567890abcdefghijklmnop")?.id, "grok");
+  assert.equal(detectAiProviderFromKey("xai-1234567890abcdefghijklmnop")?.primaryModel, "grok-3-mini");
+  assert.equal(detectAiProviderFromKey("nvapi-0123456789abcdef0123456789abcdef")?.id, "nvidia");
+
+  // 2. Strict Single Active Key Only (replacing key overwrites previous; disconnect clears active key)
+  const mockWin = { Capacitor: { isNativePlatform: () => true } };
+  setSavedApkAiKey("AIzaSyFirstGoogleKey000000000000000000");
+  assert.equal(getActiveAiProviderInfo()?.id, "google");
+  assert.equal(isLukaAiReady(mockWin), true);
+
+  setSavedApkAiKey("sk-ant-api03-SecondClaudeKey0000000000");
+  assert.equal(getActiveAiProviderInfo()?.id, "claude");
+  assert.equal(getSavedApkAiKey(), "sk-ant-api03-SecondClaudeKey0000000000");
+
+  disconnectApkAiKey();
+  assert.equal(getSavedApkAiKey(), "");
+  assert.equal(getActiveAiProviderInfo(), null);
+  assert.equal(isLukaAiReady(mockWin), false);
+
+  // 3. Verify native protocol payload builders for Google Gemini & Anthropic Claude
+  const gemReq = buildProviderRequest({
+    provider: AI_PROVIDERS.google,
+    apiKey: "AIzaSyTestKey123456789012345678901234",
+    model: "gemini-2.5-flash",
+    messages: [
+      { role: "system", content: "You are Luka" },
+      { role: "user", content: "Hi!" },
+    ],
+  });
+  assert.match(gemReq.url, /generativelanguage\.googleapis\.com.*gemini-2\.5-flash:generateContent/);
+  assert.equal(gemReq.headers["x-goog-api-key"], "AIzaSyTestKey123456789012345678901234");
+  assert.equal(gemReq.body.generationConfig.thinkingConfig.thinkingBudget, 0);
+  assert.equal(
+    gemReq.extractContent({ candidates: [{ content: { parts: [{ text: '{"reply":"Meow!"}' }] } }] }),
+    '{"reply":"Meow!"}'
+  );
+
+  const claudeReq = buildProviderRequest({
+    provider: AI_PROVIDERS.claude,
+    apiKey: "sk-ant-api03-TestClaudeKey1234567890",
+    model: "claude-sonnet-4-20250514",
+    messages: [
+      { role: "system", content: "You are Luka" },
+      { role: "user", content: "Hello" },
+    ],
+  });
+  assert.equal(claudeReq.url, "https://api.anthropic.com/v1/messages");
+  assert.equal(claudeReq.headers["x-api-key"], "sk-ant-api03-TestClaudeKey1234567890");
+  assert.equal(claudeReq.headers["anthropic-version"], "2023-06-01");
+  assert.equal(
+    claudeReq.extractContent({ content: [{ type: "text", text: '{"reply":"Purr!"}' }] }),
+    '{"reply":"Purr!"}'
+  );
+
+  // 4. End-to-end live mock call with Google Gemini via LukaSpeech.postJson custom headers + OpenAI->DeepSeek sk- cross-probe!
+  const store = new AppStore();
+  let capturedReq = null;
+  const geminiWin = {
+    Capacitor: {
+      isNativePlatform: () => true,
+      Plugins: {
+        LukaSpeech: {
+          postJson: async (req) => {
+            capturedReq = req;
+            return {
+              status: 200,
+              body: JSON.stringify({
+                candidates: [
+                  {
+                    content: {
+                      parts: [{ text: JSON.stringify({ replyLang: "en", reply: "Gemini Luka is purring! 🐾", emotion: "giggle", actions: [] }) }],
+                    },
+                  },
+                ],
+              }),
+            };
+          },
+        },
+      },
+    },
+  };
+  setSavedApkAiKey("AIzaSyLiveGeminiTestKey000000000000000");
+  const gRes = await askLukaSmart("Hi Luka!", store.state, store.ui, { win: geminiWin, store });
+  assert.equal(gRes.poweredBy, "nvidia-ai");
+  assert.equal(gRes.providerId, "google");
+  assert.equal(gRes.model, "gemini-2.5-flash");
+  assert.equal(capturedReq.headers["x-goog-api-key"], "AIzaSyLiveGeminiTestKey000000000000000");
+
+  // 5. Ambiguous `sk-` key returning 401 on OpenAI automatically cross-probes DeepSeek and succeeds!
+  const urlsHit = [];
+  const crossWin = {
+    Capacitor: {
+      isNativePlatform: () => true,
+      Plugins: {
+        LukaSpeech: {
+          postJson: async (req) => {
+            urlsHit.push(req.url);
+            if (req.url.includes("openai.com")) {
+              return { status: 401, body: '{"error":"invalid_api_key"}' };
+            }
+            return {
+              status: 200,
+              body: JSON.stringify({
+                choices: [{ message: { content: JSON.stringify({ replyLang: "en", reply: "DeepSeek Luka online! 🐾", actions: [] }) } }],
+              }),
+            };
+          },
+        },
+      },
+    },
+  };
+  setSavedApkAiKey("sk-UnusualMixedCaseDeepSeekKey1234567890", "auto");
+  const dRes = await askLukaSmart("Hey Luka", store.state, store.ui, { win: crossWin, store });
+  assert.equal(dRes.providerId, "deepseek");
+  assert.ok(urlsHit.some((u) => u.includes("openai.com")));
+  assert.ok(urlsHit.some((u) => u.includes("deepseek.com")));
+});
+
+test("APK 14: Enhanced Voice Detection Accuracy (Luka Phonetic Normalization, 8-Hypothesis Confidence Scoring & Java Native Config)", async () => {
+  const { normalizeVoiceTranscript, pickBestTranscriptCandidate } = await import("../src/services/lukaVoice.js");
+
+  // 1. Fixes frequent ASR phonetic misspellings of "Luka" & split command phrases
+  assert.equal(normalizeVoiceTranscript("Hey Luca open time table please"), "Hey Luka open timetable please");
+  assert.equal(normalizeVoiceTranscript("Looker add 500 rupees expense lunch"), "Luka add 500 LKR expense lunch");
+  assert.equal(normalizeVoiceTranscript("ලුකා වතුර එකක් දාන්න", "si-LK"), "ලූකා වතුර එකක් දාන්න");
+
+  // 2. Picks the highest-scoring hypothesis using commandMatcher + acoustic confidence scores!
+  const picked = pickBestTranscriptCandidate(
+    ["add waiter", "add water", "at water"],
+    parseLocalVoiceOrTextCommand,
+    [0.62, 0.91, 0.45],
+    "en-US"
+  );
+  assert.equal(picked, "add water");
+
+  // 3. Native Java plugin has 8 max results, silence tuning, confidence scores & multi-provider custom headers
+  const javaSrc = fs.readFileSync("android/app/src/main/java/com/my2027/witchcat/LukaSpeechPlugin.java", "utf8");
+  assert.match(javaSrc, /EXTRA_MAX_RESULTS,\s*8/);
+  assert.match(javaSrc, /EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS/);
+  assert.match(javaSrc, /CONFIDENCE_SCORES/);
+  assert.match(javaSrc, /call\.getObject\("headers"\)/);
+});

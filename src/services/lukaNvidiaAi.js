@@ -1,16 +1,17 @@
 /**
- * Luka's APK-Only Super-Intelligent Bilingual (English + Sinhala) NVIDIA NIM Agent Brain.
+ * Luka's APK-Only Universal Multi-Provider Single-Key Intelligent Agent Brain.
  * - Strictly active ONLY inside the standalone Android APK (`isNativeAndroidApk() === true`).
- *   Zero AI calls or keys on the public web site!
- * - Uses verified LIVE flagship NVIDIA NIM models:
- *   - Primary: `qwen/qwen4-35b-a3b` (blazing fast agentic MoE + structured JSON actions + multilingual)
- *   - Sinhala-Boosted / #2: `google/gemma-3-12b-it` (natural fluent Sinhala `සිංහල` + warm empathy)
- *   - Fallback #3: `nvidia/nemotron-3.5-lightning-30b-a3b` (NVIDIA fast flagship MoE)
- * - Structured JSON Agentic Output: Luka can EXECUTE ANY app task (add/complete tasks, water,
- *   reminders, LKR expenses/income, habits, goals, journal, mood, timetable, navigation, weather, undo)
- *   directly from natural English, Sinhala, or Singlish voice/text commands!
- * - Clever-Fool Emotional Persona: acts silly, playful, teasing & bothering like a real witch-cat
- *   while secretly thinking 3 steps ahead and supporting the user emotionally.
+ *   Zero AI calls or personal keys on the public web site!
+ * - Supports ONE active API key at a time from ANY major provider, automatically detecting
+ *   the provider and selecting the optimal fast, bilingual (English + Sinhala/Singlish),
+ *   JSON-agent model:
+ *   1. NVIDIA NIM (`nvapi-...`)     -> `nvidia/nemotron-3-ultra-550b-a55b` + `qwen/qwen4-35b-a3b` (Sinhala)
+ *   2. Google AI / Gemini (`AIza...`) -> `gemini-2.5-flash` (fallback `gemini-2.0-flash`)
+ *   3. OpenAI (`sk-proj-...`/`sk-...`) -> `gpt-4.1-mini` (fallback `gpt-4o-mini`)
+ *   4. DeepSeek (`sk-<32 hex>`)     -> `deepseek-chat` (fallback `deepseek-reasoner`)
+ *   5. Anthropic Claude (`sk-ant-...`) -> `claude-sonnet-4-20250514` (fallback `claude-3-5-haiku-20241022`)
+ *   6. xAI Grok (`xai-...`)         -> `grok-3-mini` (fallback `grok-3-latest`)
+ * - Smart OpenAI <-> DeepSeek `sk-` auto-cross-probe on HTTP 401/403 so any `sk-...` key works effortlessly!
  */
 
 import {
@@ -42,9 +43,84 @@ import { isNativeAndroidApk } from "./nativeAndroid.js";
 
 export const NVIDIA_CHAT_URL = "https://integrate.api.nvidia.com/v1/chat/completions";
 const LOCAL_KEY_STORAGE = "my2027_apk_nvidia_key_v1";
+const PROVIDER_PREF_STORAGE = "my2027_apk_ai_provider_v1";
 const AI_ENABLED_STORAGE = "my2027_apk_nvidia_enabled_v1";
 const LANG_PREF_STORAGE = "my2027_apk_luka_last_lang_v1";
 const CHAT_HISTORY_STORAGE = "my2027_apk_luka_chat_v1";
+const DISCONNECTED_SENTINEL = "__DISCONNECTED__";
+
+/**
+ * Curated Multi-Provider Optimal Model Registry for Luka (Fast + Smart + Bilingual + Strict JSON).
+ */
+export const AI_PROVIDERS = {
+  nvidia: {
+    id: "nvidia",
+    name: "NVIDIA NIM",
+    shortBadge: "550B",
+    protocol: "openai",
+    endpoint: NVIDIA_CHAT_URL,
+    primaryModel: APK_AI_CONFIG?.model || "nvidia/nemotron-3-ultra-550b-a55b",
+    sinhalaModel: APK_AI_CONFIG?.sinhalaModel || "qwen/qwen4-35b-a3b",
+    fallbackModel: APK_AI_CONFIG?.fallbackModel || "nvidia/nemotron-3.5-super-vl-120b-a12b",
+    disableThinkingKwarg: true,
+    keyHint: "nvapi-...",
+  },
+  google: {
+    id: "google",
+    name: "Google AI (Gemini)",
+    shortBadge: "Gemini",
+    protocol: "gemini",
+    endpoint: "https://generativelanguage.googleapis.com/v1beta/models",
+    primaryModel: "gemini-2.5-flash",
+    sinhalaModel: "gemini-2.5-flash",
+    fallbackModel: "gemini-2.0-flash",
+    keyHint: "AIza...",
+  },
+  openai: {
+    id: "openai",
+    name: "OpenAI",
+    shortBadge: "GPT",
+    protocol: "openai",
+    endpoint: "https://api.openai.com/v1/chat/completions",
+    primaryModel: "gpt-4.1-mini",
+    sinhalaModel: "gpt-4.1-mini",
+    fallbackModel: "gpt-4o-mini",
+    keyHint: "sk-proj-...",
+  },
+  deepseek: {
+    id: "deepseek",
+    name: "DeepSeek",
+    shortBadge: "DeepSeek",
+    protocol: "openai",
+    endpoint: "https://api.deepseek.com/chat/completions",
+    primaryModel: "deepseek-chat",
+    sinhalaModel: "deepseek-chat",
+    fallbackModel: "deepseek-reasoner",
+    keyHint: "sk-... (32 hex)",
+  },
+  claude: {
+    id: "claude",
+    name: "Anthropic Claude",
+    shortBadge: "Claude",
+    protocol: "anthropic",
+    endpoint: "https://api.anthropic.com/v1/messages",
+    primaryModel: "claude-sonnet-4-20250514",
+    sinhalaModel: "claude-sonnet-4-20250514",
+    fallbackModel: "claude-3-5-haiku-20241022",
+    keyHint: "sk-ant-...",
+  },
+  grok: {
+    id: "grok",
+    name: "xAI Grok",
+    shortBadge: "Grok",
+    protocol: "openai",
+    endpoint: "https://api.x.ai/v1/chat/completions",
+    primaryModel: "grok-3-mini",
+    sinhalaModel: "grok-3-latest",
+    fallbackModel: "grok-3-latest",
+    keyHint: "xai-...",
+  },
+};
 
 function loadPersistedHistory() {
   try {
@@ -105,10 +181,73 @@ function sanitizeApiKey(raw) {
   return String(raw || "").replace(/^["'\s]+|["'\s]+$/g, "");
 }
 
-export function getSavedApkNvidiaKey() {
+/**
+ * Automatically detects the AI provider & assigns the optimal model from a single API key!
+ * Unambiguous prefixes (`nvapi-`, `AIza`, `sk-ant-`, `xai-`, `sk-proj-`) ALWAYS route cleanly.
+ * Ambiguous `sk-` keys honor an optional `preferredProvider` (`deepseek` vs `openai`), otherwise
+ * detect 32-char lowercase hex as DeepSeek and everything else as OpenAI (with automatic cross-probe!).
+ */
+export function detectAiProviderFromKey(rawKey, preferredProvider = "auto") {
+  const key = sanitizeApiKey(rawKey);
+  if (!key || key === DISCONNECTED_SENTINEL || key.length < 16) return null;
+
+  if (key.startsWith("nvapi-")) return AI_PROVIDERS.nvidia;
+  if (key.startsWith("AIza")) return AI_PROVIDERS.google;
+  if (key.startsWith("sk-ant-")) return AI_PROVIDERS.claude;
+  if (key.startsWith("xai-")) return AI_PROVIDERS.grok;
+
+  if (key.startsWith("sk-proj-") || key.startsWith("sk-svcacct-") || key.startsWith("sk-admin-")) {
+    return AI_PROVIDERS.openai;
+  }
+
+  if (key.startsWith("sk-")) {
+    if (preferredProvider === "deepseek") return AI_PROVIDERS.deepseek;
+    if (preferredProvider === "openai") return AI_PROVIDERS.openai;
+    // DeepSeek API keys are characteristically `sk-` + 32 lowercase hex chars
+    if (/^sk-[a-f0-9]{32}$/.test(key)) return AI_PROVIDERS.deepseek;
+    return AI_PROVIDERS.openai;
+  }
+
+  // Fallback if user explicitly chose a provider for an unusual enterprise key format
+  if (preferredProvider && preferredProvider !== "auto" && AI_PROVIDERS[preferredProvider]) {
+    return AI_PROVIDERS[preferredProvider];
+  }
+  return null;
+}
+
+export function getSavedApkAiProviderPref() {
   try {
     if (typeof localStorage !== "undefined") {
-      const k = sanitizeApiKey(localStorage.getItem(LOCAL_KEY_STORAGE));
+      const p = localStorage.getItem(PROVIDER_PREF_STORAGE);
+      if (p && (p === "auto" || AI_PROVIDERS[p])) return p;
+    }
+  } catch {
+    // ignore
+  }
+  return "auto";
+}
+
+export function setSavedApkAiProviderPref(pref = "auto") {
+  const clean = pref && (pref === "auto" || AI_PROVIDERS[pref]) ? pref : "auto";
+  try {
+    if (typeof localStorage !== "undefined") {
+      localStorage.setItem(PROVIDER_PREF_STORAGE, clean);
+    }
+  } catch {
+    // ignore
+  }
+  return clean;
+}
+
+/**
+ * Returns the ONE currently active API key (user-saved single key takes priority over built-in APK key).
+ */
+export function getSavedApkAiKey() {
+  try {
+    if (typeof localStorage !== "undefined") {
+      const raw = localStorage.getItem(LOCAL_KEY_STORAGE);
+      if (raw === DISCONNECTED_SENTINEL) return "";
+      const k = sanitizeApiKey(raw);
       if (k) return k;
     }
   } catch {
@@ -117,12 +256,29 @@ export function getSavedApkNvidiaKey() {
   return sanitizeApiKey(APK_AI_CONFIG?.nvidiaApiKey);
 }
 
-export function setSavedApkNvidiaKey(key) {
+/**
+ * Connects ONE active API key (replacing any previous key — never multiple keys at once!).
+ * Passing empty string clears custom override (reverting to built-in APK key if present).
+ */
+export function setSavedApkAiKey(key, providerPref = "auto") {
   try {
     if (typeof localStorage !== "undefined") {
-      const clean = String(key || "").trim();
-      if (clean) localStorage.setItem(LOCAL_KEY_STORAGE, clean);
-      else localStorage.removeItem(LOCAL_KEY_STORAGE);
+      const clean = sanitizeApiKey(key);
+      if (clean) {
+        localStorage.setItem(LOCAL_KEY_STORAGE, clean);
+        const detected = detectAiProviderFromKey(clean, providerPref);
+        if (detected) {
+          // Only persist explicit provider hint for ambiguous sk- keys; keep "auto" for unambiguous prefixes
+          const savePref =
+            clean.startsWith("sk-") && !clean.startsWith("sk-ant-") && !clean.startsWith("sk-proj-") && providerPref !== "auto"
+              ? providerPref
+              : "auto";
+          setSavedApkAiProviderPref(savePref);
+        }
+      } else {
+        localStorage.removeItem(LOCAL_KEY_STORAGE);
+        setSavedApkAiProviderPref("auto");
+      }
       return true;
     }
   } catch {
@@ -130,6 +286,52 @@ export function setSavedApkNvidiaKey(key) {
   }
   return false;
 }
+
+/**
+ * Explicitly disconnects the active key (even if a built-in key was bundled in the APK).
+ */
+export function disconnectApkAiKey() {
+  try {
+    if (typeof localStorage !== "undefined") {
+      localStorage.setItem(LOCAL_KEY_STORAGE, DISCONNECTED_SENTINEL);
+      setSavedApkAiProviderPref("auto");
+      return true;
+    }
+  } catch {
+    // ignore
+  }
+  return false;
+}
+
+export function hasCustomSavedApkKey() {
+  try {
+    if (typeof localStorage !== "undefined") {
+      const raw = localStorage.getItem(LOCAL_KEY_STORAGE);
+      return Boolean(raw && raw !== DISCONNECTED_SENTINEL && sanitizeApiKey(raw).length >= 16);
+    }
+  } catch {
+    // ignore
+  }
+  return false;
+}
+
+export function getActiveAiProviderInfo() {
+  const key = getSavedApkAiKey();
+  const pref = getSavedApkAiProviderPref();
+  const provider = detectAiProviderFromKey(key, pref);
+  if (!provider) return null;
+  const masked =
+    key.length > 10 ? `${key.slice(0, 6)}•••${key.slice(-4)}` : "••••";
+  return {
+    ...provider,
+    maskedKey: masked,
+    isBuiltIn: !hasCustomSavedApkKey() && Boolean(sanitizeApiKey(APK_AI_CONFIG?.nvidiaApiKey)),
+  };
+}
+
+// Backward-compatible aliases so existing imports & tests stay 100% green
+export const getSavedApkNvidiaKey = getSavedApkAiKey;
+export const setSavedApkNvidiaKey = (key) => setSavedApkAiKey(key, "auto");
 
 export function isApkNvidiaAiEnabled() {
   try {
@@ -156,9 +358,11 @@ export function setApkNvidiaAiEnabled(enabled) {
 export function isLukaNvidiaAiReady(win = typeof window !== "undefined" ? window : null) {
   if (!isNativeAndroidApk(win)) return false;
   if (!isApkNvidiaAiEnabled()) return false;
-  const key = getSavedApkNvidiaKey();
-  return key.startsWith("nvapi-") && key.length > 20;
+  const key = getSavedApkAiKey();
+  return Boolean(detectAiProviderFromKey(key, getSavedApkAiProviderPref()));
 }
+
+export const isLukaAiReady = isLukaNvidiaAiReady;
 
 export function buildLukaAiSystemPrompt(state, ui, now = new Date(), userLang = "en", userText = "") {
   const today = ui?.today || todayKey(now);
@@ -167,39 +371,43 @@ export function buildLukaAiSystemPrompt(state, ui, now = new Date(), userLang = 
   const lvl = computeUserLevel(state);
   const intel = computeFullIntelligenceSnapshot(state, ui, now);
   const name = state?.profile?.name || "Queen";
-  const nextRitual = sum.routineTasks.find((t) => !t.done);
-  const topPriority = intel.priorityQueue[0];
   const weather =
     ui?.weather?.status === "ready" && ui.weather.data
       ? `${ui.weather.data.tempC}°C ${ui.weather.data.description}${ui.weather.data.city ? ` in ${ui.weather.data.city}` : ""}`
       : "unknown";
   const coachAddon = buildEnglishCoachPromptAddon(userText, userLang);
 
-  const routineList = (state.routine || [])
-    .slice(0, 14)
-    .map((r, i) => `[${i}] ${r.time || "Anytime"}: ${r.task}`)
-    .join(" | ") || "empty";
-  const quickList = (sum.quickTasks || [])
-    .slice(0, 10)
-    .map((q) => `${q.done ? "✓" : "○"} ${q.text}`)
-    .join(" | ") || "none";
-  const habitList = (state.habits || [])
-    .slice(0, 10)
-    .map((h) => h.name)
-    .join(", ") || "none";
-  const goalList = (state.goals || [])
-    .slice(0, 8)
-    .map((g) => `"${g.title}" (${g.progress}%${g.completed ? " done" : ""})`)
-    .join(", ") || "none";
-  const recentTxList = (state.transactions || [])
-    .slice(-6)
-    .map((t) => `${t.type === "income" ? "+" : "-"}Rs.${t.amount} ${t.desc}`)
-    .join(" | ") || "none";
-  const activeRemList = (state.reminders || [])
-    .filter((r) => !r.done)
-    .slice(0, 6)
-    .map((r) => `"${r.text}" @${r.at}`)
-    .join(" | ") || "none";
+  const routineList =
+    (state.routine || [])
+      .slice(0, 14)
+      .map((r, i) => `[${i}] ${r.time || "Anytime"}: ${r.task}`)
+      .join(" | ") || "empty";
+  const quickList =
+    (sum.quickTasks || [])
+      .slice(0, 10)
+      .map((q) => `${q.done ? "✓" : "○"} ${q.text}`)
+      .join(" | ") || "none";
+  const habitList =
+    (state.habits || [])
+      .slice(0, 10)
+      .map((h) => h.name)
+      .join(", ") || "none";
+  const goalList =
+    (state.goals || [])
+      .slice(0, 8)
+      .map((g) => `"${g.title}" (${g.progress}%${g.completed ? " done" : ""})`)
+      .join(", ") || "none";
+  const recentTxList =
+    (state.transactions || [])
+      .slice(-6)
+      .map((t) => `${t.type === "income" ? "+" : "-"}Rs.${t.amount} ${t.desc}`)
+      .join(" | ") || "none";
+  const activeRemList =
+    (state.reminders || [])
+      .filter((r) => !r.done)
+      .slice(0, 6)
+      .map((r) => `"${r.text}" @${r.at}`)
+      .join(" | ") || "none";
 
   const contextLines = [
     `User: ${name} | Local time: ${now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} | Date: ${today} (Selected: ${ui?.selectedDate || today}) | Active page: ${ui?.page || "Home"}`,
@@ -263,7 +471,6 @@ export function parseLukaAiJsonResponse(rawContent) {
   const s = String(rawContent || "").trim();
   if (!s) return null;
 
-  // Strip optional <think>...</think> reasoning blocks if a reasoning model emits them
   const stripped = s.replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
   const fenced = stripped.match(/```(?:json)?\s*([\s\S]*?)```/i);
   const candidate = fenced ? fenced[1].trim() : stripped;
@@ -290,7 +497,8 @@ export function parseLukaAiJsonResponse(rawContent) {
           ? rawSpoken
           : cleanReply.length <= 220
             ? cleanReply
-            : cleanReply.split(/\n+/).find((l) => /[A-Za-z0-9\u0D80-\u0DFF]/.test(l))?.slice(0, 220) || cleanReply.slice(0, 220);
+            : cleanReply.split(/\n+/).find((l) => /[A-Za-z0-9\u0D80-\u0DFF]/.test(l))?.slice(0, 220) ||
+              cleanReply.slice(0, 220);
         const inferredLang =
           obj.replyLang === "si" || obj.replyLang === "en"
             ? obj.replyLang
@@ -328,7 +536,6 @@ export function parseLukaAiJsonResponse(rawContent) {
     if (sliced) return sliced;
   }
 
-  // Fallback: plain natural text reply (preserves full Gemini/ChatGPT formatting!)
   const fallbackReply = stripped.replace(/\r\n/g, "\n").replace(/^["']|["']$/g, "").trim().slice(0, 2400);
   return {
     reply: fallbackReply,
@@ -367,7 +574,113 @@ function buildOfflineSinhalaReply(q, state, ui, now) {
   return offlineLines[Math.floor(Math.random() * offlineLines.length)];
 }
 
-async function callNvidiaApi({
+/**
+ * Builds the exact HTTP request `{ url, headers, body, extractContent }` for any supported AI provider.
+ */
+export function buildProviderRequest({ provider, apiKey, model, messages }) {
+  const sysMsg = messages.find((m) => m.role === "system")?.content || "";
+  const chatTurns = messages.filter((m) => m.role !== "system");
+
+  if (provider.protocol === "gemini") {
+    const url = `${provider.endpoint}/${encodeURIComponent(model)}:generateContent`;
+    const headers = {
+      "Content-Type": "application/json",
+      "x-goog-api-key": apiKey,
+    };
+    const contents = chatTurns.map((m) => ({
+      role: m.role === "assistant" ? "model" : "user",
+      parts: [{ text: String(m.content || "") }],
+    }));
+    const generationConfig = {
+      temperature: 0.72,
+      topP: 0.9,
+      maxOutputTokens: 640,
+    };
+    if (/2\.5/.test(model)) {
+      generationConfig.thinkingConfig = { thinkingBudget: 0 };
+    }
+    const body = {
+      systemInstruction: { parts: [{ text: sysMsg }] },
+      contents,
+      generationConfig,
+    };
+    const extractContent = (payload) => {
+      const parts = payload?.candidates?.[0]?.content?.parts;
+      if (!Array.isArray(parts)) return "";
+      return parts
+        .map((p) => (typeof p?.text === "string" ? p.text : ""))
+        .join("")
+        .trim();
+    };
+    return { url, headers, body, extractContent };
+  }
+
+  if (provider.protocol === "anthropic") {
+    const url = provider.endpoint;
+    const headers = {
+      "Content-Type": "application/json",
+      "x-api-key": apiKey,
+      "anthropic-version": "2023-06-01",
+    };
+    // Anthropic requires strictly alternating user/assistant turns starting with user
+    const normalized = [];
+    for (const m of chatTurns) {
+      const role = m.role === "assistant" ? "assistant" : "user";
+      const content = String(m.content || "").trim();
+      if (!content) continue;
+      if (normalized.length === 0 && role === "assistant") continue;
+      if (normalized.length > 0 && normalized[normalized.length - 1].role === role) {
+        normalized[normalized.length - 1].content += `\n${content}`;
+      } else {
+        normalized.push({ role, content });
+      }
+    }
+    const body = {
+      model,
+      system: sysMsg,
+      messages: normalized.length ? normalized : [{ role: "user", content: "Hi Luka!" }],
+      temperature: 0.72,
+      max_tokens: 640,
+    };
+    const extractContent = (payload) => {
+      const blocks = payload?.content;
+      if (!Array.isArray(blocks)) return "";
+      return blocks
+        .filter((b) => b?.type === "text" && typeof b?.text === "string")
+        .map((b) => b.text)
+        .join("")
+        .trim();
+    };
+    return { url, headers, body, extractContent };
+  }
+
+  // OpenAI-compatible protocol: NVIDIA NIM, OpenAI, DeepSeek, xAI Grok
+  const url = provider.endpoint;
+  const headers = {
+    Authorization: `Bearer ${apiKey}`,
+    "Content-Type": "application/json",
+    Accept: "application/json",
+  };
+  const body = {
+    model,
+    messages,
+    temperature: 0.72,
+    top_p: 0.9,
+    max_tokens: 600,
+    stream: false,
+  };
+  if (provider.disableThinkingKwarg) {
+    body.chat_template_kwargs = { enable_thinking: false };
+  }
+  const extractContent = (payload) => {
+    const raw = payload?.choices?.[0]?.message?.content;
+    return typeof raw === "string" ? raw.trim() : "";
+  };
+  return { url, headers, body, extractContent };
+}
+
+async function callAiProviderApi({
+  provider,
   apiKey,
   model,
   messages,
@@ -375,50 +688,34 @@ async function callNvidiaApi({
   win = typeof window !== "undefined" ? window : null,
   fetchFn = typeof fetch !== "undefined" ? fetch : null,
 }) {
-  // CRITICAL: `chat_template_kwargs: { enable_thinking: false }` prevents Nemotron Ultra 550B & Qwen 4
-  // from burning max_tokens inside hidden reasoning_content and returning empty content!
-  const body = {
+  const { url, headers, body, extractContent } = buildProviderRequest({
+    provider,
+    apiKey,
     model,
-    chat_template_kwargs: { enable_thinking: false },
     messages,
-    temperature: 0.72,
-    top_p: 0.9,
-    max_tokens: 580,
-    stream: false,
-  };
-  const headers = {
-    Authorization: `Bearer ${apiKey}`,
-    "Content-Type": "application/json",
-    Accept: "application/json",
-  };
-
-  const extractContent = (payload) => {
-    const msg = payload?.choices?.[0]?.message;
-    const text = typeof msg?.content === "string" ? msg.content.trim() : "";
-    if (text) return text;
-    return "";
-  };
-
+  });
   const errors = [];
+  let lastHttpStatus = 0;
 
-  // Transport 1 (Primary in APK): Direct Native Android HttpsURLConnection (`LukaSpeech.postJson`)
-  // 100% immune to WebView CORS and CapacitorHttp JSValue serialization issues!
+  // Transport 1 (Android APK PRIMARY): Direct native Java HTTPS (`LukaSpeech.postJson`) — zero CORS!
   const LukaNative = win?.Capacitor?.Plugins?.LukaSpeech;
   if (LukaNative && typeof LukaNative.postJson === "function") {
     try {
       const res = await LukaNative.postJson({
-        url: NVIDIA_CHAT_URL,
-        apiKey,
+        url,
+        apiKey: provider.protocol === "openai" ? apiKey : "",
+        headers,
         bodyJson: JSON.stringify(body),
         timeoutMs,
       });
-      if (res.status >= 200 && res.status < 300) {
+      lastHttpStatus = Number(res?.status) || 0;
+      if (lastHttpStatus >= 200 && lastHttpStatus < 300) {
         const payload = typeof res.body === "string" ? JSON.parse(res.body) : res.body;
         const text = extractContent(payload);
         if (text) return text;
         errors.push("NativeHTTP empty content");
       } else {
-        errors.push(`NativeHTTP ${res.status}`);
+        errors.push(`NativeHTTP ${lastHttpStatus}`);
       }
     } catch (err) {
       errors.push(`NativeHTTP ${err?.message || "err"}`);
@@ -426,10 +723,10 @@ async function callNvidiaApi({
   }
 
   // Transport 2: Direct `Capacitor.nativePromise('CapacitorHttp', 'request', ...)`
-  if (win?.Capacitor && typeof win.Capacitor.nativePromise === "function") {
+  if (win?.Capacitor && typeof win.Capacitor.nativePromise === "function" && lastHttpStatus !== 401 && lastHttpStatus !== 403) {
     try {
       const res = await win.Capacitor.nativePromise("CapacitorHttp", "request", {
-        url: NVIDIA_CHAT_URL,
+        url,
         method: "POST",
         headers,
         data: body,
@@ -437,13 +734,14 @@ async function callNvidiaApi({
         connectTimeout: timeoutMs,
         readTimeout: timeoutMs,
       });
-      if (res.status >= 200 && res.status < 300) {
+      lastHttpStatus = Number(res?.status) || 0;
+      if (lastHttpStatus >= 200 && lastHttpStatus < 300) {
         const payload = typeof res.data === "string" ? JSON.parse(res.data) : res.data;
         const text = extractContent(payload);
         if (text) return text;
         errors.push("CapNative empty content");
       } else {
-        errors.push(`CapNative HTTP ${res.status}`);
+        errors.push(`CapNative HTTP ${lastHttpStatus}`);
       }
     } catch (err) {
       errors.push(`CapNative ${err?.message || "err"}`);
@@ -452,23 +750,24 @@ async function callNvidiaApi({
 
   // Transport 3: `Capacitor.Plugins.CapacitorHttp.post(...)`
   const CapHttp = win?.Capacitor?.Plugins?.CapacitorHttp;
-  if (CapHttp && typeof CapHttp.post === "function") {
+  if (CapHttp && typeof CapHttp.post === "function" && lastHttpStatus !== 401 && lastHttpStatus !== 403) {
     try {
       const res = await CapHttp.post({
-        url: NVIDIA_CHAT_URL,
+        url,
         headers,
         data: body,
         dataType: "json",
         connectTimeout: timeoutMs,
         readTimeout: timeoutMs,
       });
-      if (res.status >= 200 && res.status < 300) {
+      lastHttpStatus = Number(res?.status) || 0;
+      if (lastHttpStatus >= 200 && lastHttpStatus < 300) {
         const payload = typeof res.data === "string" ? JSON.parse(res.data) : res.data;
         const text = extractContent(payload);
         if (text) return text;
         errors.push("CapHttp empty content");
       } else {
-        errors.push(`CapHttp HTTP ${res.status}`);
+        errors.push(`CapHttp HTTP ${lastHttpStatus}`);
       }
     } catch (err) {
       errors.push(`CapHttp ${err?.message || "err"}`);
@@ -476,23 +775,24 @@ async function callNvidiaApi({
   }
 
   // Transport 4: Standard fetch (works in Node tests & CORS-enabled environments)
-  if (fetchFn) {
+  if (fetchFn && lastHttpStatus !== 401 && lastHttpStatus !== 403) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
-      const res = await fetchFn(NVIDIA_CHAT_URL, {
+      const res = await fetchFn(url, {
         method: "POST",
         headers,
         body: JSON.stringify(body),
         signal: controller.signal,
       });
+      lastHttpStatus = Number(res?.status) || 0;
       if (res.ok) {
         const payload = await res.json();
         const text = extractContent(payload);
         if (text) return text;
         errors.push("Fetch empty content");
       } else {
-        errors.push(`Fetch HTTP ${res.status}`);
+        errors.push(`Fetch HTTP ${lastHttpStatus}`);
       }
     } catch (err) {
       errors.push(`Fetch ${err?.message || "err"}`);
@@ -501,16 +801,24 @@ async function callNvidiaApi({
     }
   }
 
-  throw new Error(errors.join(" | ") || "NVIDIA request failed");
+  const errObj = new Error(errors.join(" | ") || `${provider.name} request failed`);
+  errObj.httpStatus = lastHttpStatus;
+  throw errObj;
+}
+
+function getProviderModelOrder(provider, lang, hasSinhalaScript) {
+  const list =
+    lang === "si" || hasSinhalaScript
+      ? [provider.sinhalaModel, provider.primaryModel, provider.fallbackModel]
+      : [provider.primaryModel, provider.sinhalaModel, provider.fallbackModel];
+  return [...new Set(list.filter(Boolean))];
 }
 
 /**
- * Unified Hidden-Assistant Smart Agent for Luka:
- * - Detects English vs Sinhala/Singlish automatically.
- * - Executes direct app commands (via NVIDIA AI JSON actions OR deterministic local parser!).
- * - Uses verified flagship NVIDIA NIM models (`qwen/qwen4-35b-a3b`, `google/gemma-3-12b-it`,
- *   `nvidia/nemotron-3.5-lightning-30b-a3b`) ONLY inside Android APK.
- * - Falls back seamlessly offline with full bilingual English + Sinhala support!
+ * Unified Multi-Provider Hidden-Assistant Smart Agent for Luka:
+ * - Automatically uses the ONE connected API key (NVIDIA, Google Gemini, OpenAI, DeepSeek, Claude, or Grok)
+ *   and selects the optimal model for English, Singlish, or Sinhala.
+ * - Cross-probes OpenAI <-> DeepSeek automatically if an ambiguous `sk-...` key returns HTTP 401/403!
  */
 export async function askLukaSmart(question, state, ui, opts = {}) {
   const win = opts.win ?? (typeof window !== "undefined" ? window : null);
@@ -522,7 +830,6 @@ export async function askLukaSmart(question, state, ui, opts = {}) {
   const lang = langProfile.lang;
   setLastUserLanguage(lang);
 
-  // Check if user issued a direct deterministic app command first (instant fallback ready!)
   const localCmd = parseLocalVoiceOrTextCommand(qText);
   const localBrain = askLukaBrain(qText, state, ui, now);
   const coachProfile = getEnglishCoachProfile();
@@ -581,15 +888,34 @@ export async function askLukaSmart(question, state, ui, opts = {}) {
       ? "Web mode"
       : !isApkNvidiaAiEnabled()
         ? "AI toggled off in Settings"
-        : "No AI key (install MY-2027-WitchCat-AI.apk or paste key in Settings)";
+        : "No AI key connected (paste any Gemini, OpenAI, DeepSeek, Claude, Grok, or NVIDIA key in Settings)";
     return runOfflineOrLocal(reason);
   }
   if (typeof navigator !== "undefined" && navigator.onLine === false) {
     return runOfflineOrLocal("Offline (no internet)");
   }
 
-  const apiKey = getSavedApkNvidiaKey();
-  const promptInput = qText || (lang === "si" ? "මට අදට පොඩි උපදෙසක් දෙන්න!" : "Give me a quick smart tip or silly pep talk for today!");
+  const apiKey = getSavedApkAiKey();
+  const pref = getSavedApkAiProviderPref();
+  const primaryProvider = detectAiProviderFromKey(apiKey, pref);
+  if (!primaryProvider) {
+    return runOfflineOrLocal("Unrecognized API key format — choose provider or paste a valid key");
+  }
+
+  // If ambiguous `sk-...` key fails auth on OpenAI or DeepSeek, automatically cross-probe the sibling!
+  const candidateProviders = [primaryProvider];
+  const isAmbiguousSk =
+    apiKey.startsWith("sk-") && !apiKey.startsWith("sk-ant-") && !apiKey.startsWith("sk-proj-");
+  if (isAmbiguousSk && pref === "auto") {
+    if (primaryProvider.id === "openai") candidateProviders.push(AI_PROVIDERS.deepseek);
+    else if (primaryProvider.id === "deepseek") candidateProviders.push(AI_PROVIDERS.openai);
+  }
+
+  const promptInput =
+    qText ||
+    (lang === "si"
+      ? "මට අදට පොඩි උපදෙසක් දෙන්න!"
+      : "Give me a quick smart tip or silly pep talk for today!");
   const systemPrompt = buildLukaAiSystemPrompt(state, ui, now, lang, qText);
   const messages = [
     { role: "system", content: systemPrompt },
@@ -597,97 +923,96 @@ export async function askLukaSmart(question, state, ui, opts = {}) {
     { role: "user", content: promptInput },
   ];
 
-  // Dual-Frontier Verified Live NVIDIA Stack:
-  // - English & General ChatGPT/Gemini Powerhouse: `nvidia/nemotron-3-ultra-550b-a55b` (550B Ultra!)
-  // - Sinhala & Singlish Specialist: `qwen/qwen4-35b-a3b` (best fluent natural Sinhala!)
-  // - Reliable Backup: `nvidia/nemotron-3.5-super-vl-120b-a12b` (120B Super)
-  const rawModels =
-    lang === "si" || langProfile.hasSinhalaScript
-      ? [
-          APK_AI_CONFIG.sinhalaModel || "qwen/qwen4-35b-a3b",
-          APK_AI_CONFIG.model || "nvidia/nemotron-3-ultra-550b-a55b",
-          APK_AI_CONFIG.fallbackModel || "nvidia/nemotron-3.5-super-vl-120b-a12b",
-        ]
-      : [
-          APK_AI_CONFIG.model || "nvidia/nemotron-3-ultra-550b-a55b",
-          APK_AI_CONFIG.sinhalaModel || "qwen/qwen4-35b-a3b",
-          APK_AI_CONFIG.fallbackModel || "nvidia/nemotron-3.5-super-vl-120b-a12b",
-        ];
-  const models = [...new Set(rawModels.filter(Boolean))];
-
   let lastErr = "";
-  for (const model of models) {
-    try {
-      const raw = await callNvidiaApi({
-        apiKey,
-        model,
-        messages,
-        win,
-        fetchFn: opts.fetchFn,
-      });
-      const parsed = parseLukaAiJsonResponse(raw);
-      if (!parsed || !parsed.reply) {
-        lastErr = `${model}: empty parse`;
-        continue;
-      }
+  for (const provider of candidateProviders) {
+    const models = getProviderModelOrder(provider, lang, langProfile.hasSinhalaScript);
+    let authRejected = false;
 
-      // Execute ALL AI-decided app actions in sequence (or fallback local command if AI returned empty actions!)
-      const actionsToRun =
-        parsed.actions && parsed.actions.length > 0
-          ? parsed.actions
-          : localCmd
-            ? [localCmd]
-            : [];
-      let actionExecuted = null;
-      let actionsExecuted = [];
-      if (actionsToRun.length > 0 && store) {
-        const batch = executeLukaActionBatch(actionsToRun, store, spiritCtrl);
-        if (batch.executed) {
-          actionsExecuted = batch.executedTypes;
-          actionExecuted = batch.executedTypes[0];
+    for (const model of models) {
+      try {
+        const raw = await callAiProviderApi({
+          provider,
+          apiKey,
+          model,
+          messages,
+          win,
+          fetchFn: opts.fetchFn,
+        });
+        const parsed = parseLukaAiJsonResponse(raw);
+        if (!parsed || !parsed.reply) {
+          lastErr = `${provider.name} (${model}): empty parse`;
+          continue;
+        }
+
+        // If cross-probing discovered the true sibling provider for an `sk-` key, persist it!
+        if (provider.id !== primaryProvider.id) {
+          setSavedApkAiProviderPref(provider.id);
+        }
+
+        const actionsToRun =
+          parsed.actions && parsed.actions.length > 0
+            ? parsed.actions
+            : localCmd
+              ? [localCmd]
+              : [];
+        let actionExecuted = null;
+        let actionsExecuted = [];
+        if (actionsToRun.length > 0 && store) {
+          const batch = executeLukaActionBatch(actionsToRun, store, spiritCtrl);
+          if (batch.executed) {
+            actionsExecuted = batch.executedTypes;
+            actionExecuted = batch.executedTypes[0];
+          }
+        }
+
+        let englishTip = parsed.englishTip || null;
+        if (!englishTip && coachWanted && langProfile.isBrokenEnglish) {
+          englishTip = detectBrokenEnglishIssue(qText);
+        }
+        if (englishTip) {
+          recordEnglishPractice(6, now);
+        }
+
+        conversationHistory.push({ role: "user", content: promptInput });
+        conversationHistory.push({ role: "assistant", content: parsed.reply });
+        while (conversationHistory.length > 20) conversationHistory.shift();
+        savePersistedHistory(conversationHistory);
+
+        const resolvedLang = parsed.replyLang || (/[\u0D80-\u0DFF]/.test(parsed.reply) ? "si" : "en");
+        setLastUserLanguage(resolvedLang);
+
+        return {
+          reply: parsed.reply,
+          spoken: parsed.spoken || parsed.reply,
+          emotion: parsed.emotion || "giggle",
+          decision: actionExecuted ? null : localBrain.decision || decideNextAction(state, ui),
+          actionExecuted,
+          actionsExecuted,
+          englishTip,
+          lang: resolvedLang,
+          langStyle: langProfile.style,
+          poweredBy: "nvidia-ai",
+          providerId: provider.id,
+          providerName: provider.name,
+          model,
+        };
+      } catch (err) {
+        lastErr = `${provider.name} (${model}): ${err?.message || "failed"}`;
+        if (err?.httpStatus === 401 || err?.httpStatus === 403) {
+          authRejected = true;
+          break; // No point retrying other models on the same provider if API key was rejected!
         }
       }
-
-      // Attach deterministic broken-English glow-up if AI omitted englishTip while Coach is ON
-      let englishTip = parsed.englishTip || null;
-      if (!englishTip && coachWanted && langProfile.isBrokenEnglish) {
-        englishTip = detectBrokenEnglishIssue(qText);
-      }
-      if (englishTip) {
-        recordEnglishPractice(6, now);
-      }
-
-      conversationHistory.push({ role: "user", content: promptInput });
-      conversationHistory.push({ role: "assistant", content: parsed.reply });
-      while (conversationHistory.length > 20) conversationHistory.shift();
-      savePersistedHistory(conversationHistory);
-
-      const resolvedLang = parsed.replyLang || (/[\u0D80-\u0DFF]/.test(parsed.reply) ? "si" : "en");
-      setLastUserLanguage(resolvedLang);
-
-      return {
-        reply: parsed.reply,
-        spoken: parsed.spoken || parsed.reply,
-        emotion: parsed.emotion || "giggle",
-        decision: actionExecuted ? null : localBrain.decision || decideNextAction(state, ui),
-        actionExecuted,
-        actionsExecuted,
-        englishTip,
-        lang: resolvedLang,
-        langStyle: langProfile.style,
-        poweredBy: "nvidia-ai",
-        model,
-      };
-    } catch (err) {
-      lastErr = `${model}: ${err?.message || "failed"}`;
     }
+
+    if (!authRejected) break;
   }
 
   return runOfflineOrLocal(lastErr || "AI unavailable");
 }
 
 /**
- * Occasional fresh spontaneous AI thought inside Android APK (45s cooldown, matches user's language!).
+ * Occasional fresh spontaneous AI thought inside Android APK (45s cooldown, uses active single provider!).
  */
 export async function generateLukaAiIdleThought(state, ui, opts = {}) {
   const win = opts.win ?? (typeof window !== "undefined" ? window : null);
@@ -697,6 +1022,10 @@ export async function generateLukaAiIdleThought(state, ui, opts = {}) {
   const nowMs = Date.now();
   if (!opts.force && nowMs - lastIdleAiCallAt < 45000) return null;
   lastIdleAiCallAt = nowMs;
+
+  const apiKey = getSavedApkAiKey();
+  const provider = detectAiProviderFromKey(apiKey, getSavedApkAiProviderPref());
+  if (!provider) return null;
 
   const lang = getLastUserLanguage();
   const systemPrompt = buildLukaAiSystemPrompt(state, ui, new Date(nowMs), lang);
@@ -712,9 +1041,10 @@ export async function generateLukaAiIdleThought(state, ui, opts = {}) {
   ];
 
   try {
-    const raw = await callNvidiaApi({
-      apiKey: getSavedApkNvidiaKey(),
-      model: APK_AI_CONFIG.model || "qwen/qwen4-35b-a3b",
+    const raw = await callAiProviderApi({
+      provider,
+      apiKey,
+      model: lang === "si" ? provider.sinhalaModel : provider.primaryModel,
       messages,
       timeoutMs: 12000,
       win,
@@ -729,6 +1059,7 @@ export async function generateLukaAiIdleThought(state, ui, opts = {}) {
       decision: decideNextAction(state, ui),
       lang,
       poweredBy: "nvidia-ai",
+      providerId: provider.id,
     };
   } catch {
     return null;

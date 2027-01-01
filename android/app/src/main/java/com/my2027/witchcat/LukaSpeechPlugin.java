@@ -33,6 +33,7 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
@@ -448,14 +449,16 @@ public class LukaSpeechPlugin extends Plugin {
     }
 
     /**
-     * Direct Native Android HTTPS JSON POST for Luka's NVIDIA NIM AI Brain.
+     * Direct Native Android HTTPS JSON POST for Luka's Multi-Provider AI Brain
+     * (NVIDIA NIM, Google Gemini, OpenAI, DeepSeek, Anthropic Claude, xAI Grok).
      * - 100% immune to WebView CORS blocks and CapacitorHttp JSValue serialization quirks!
-     * - Sends exact UTF-8 JSON bytes on a background thread and returns `{ status, body }`.
+     * - Supports arbitrary custom headers (`x-api-key`, `x-goog-api-key`, `anthropic-version`, `Authorization`).
      */
     @PluginMethod
     public void postJson(PluginCall call) {
         final String urlStr = call.getString("url", "");
         final String apiKey = call.getString("apiKey", "");
+        final JSObject customHeaders = call.getObject("headers");
         final String bodyJson = call.getString("bodyJson", "");
         final int timeoutMs = call.getInt("timeoutMs", 25000);
 
@@ -477,7 +480,23 @@ public class LukaSpeechPlugin extends Plugin {
                 conn.setUseCaches(false);
                 conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
                 conn.setRequestProperty("Accept", "application/json");
-                if (apiKey != null && !apiKey.isEmpty()) {
+
+                boolean hasAuthHeader = false;
+                if (customHeaders != null) {
+                    Iterator<String> it = customHeaders.keys();
+                    while (it.hasNext()) {
+                        String k = it.next();
+                        if (k == null || k.trim().isEmpty()) continue;
+                        String v = customHeaders.getString(k, "");
+                        if (v != null && !v.isEmpty()) {
+                            conn.setRequestProperty(k, v);
+                            if (k.equalsIgnoreCase("Authorization") || k.equalsIgnoreCase("x-api-key") || k.equalsIgnoreCase("x-goog-api-key")) {
+                                hasAuthHeader = true;
+                            }
+                        }
+                    }
+                }
+                if (!hasAuthHeader && apiKey != null && !apiKey.isEmpty()) {
                     conn.setRequestProperty("Authorization", "Bearer " + apiKey);
                 }
 
@@ -567,9 +586,11 @@ public class LukaSpeechPlugin extends Plugin {
             return;
         }
 
-        // Stop any active TTS cleanly before opening the microphone!
+        // Stop any active TTS cleanly and wait 130ms so Android speaker tail NEVER echoes into the mic!
+        boolean wasSpeaking = false;
         if (nativeTts != null) {
             try {
+                wasSpeaking = nativeTts.isSpeaking();
                 nativeTts.stop();
             } catch (Exception ignored) {}
         }
@@ -580,7 +601,11 @@ public class LukaSpeechPlugin extends Plugin {
         lastPartialText = "";
         activeCall = call;
 
-        startStage(currentStage);
+        if (wasSpeaking) {
+            mainHandler.postDelayed(() -> startStage(currentStage), 140L);
+        } else {
+            startStage(currentStage);
+        }
     }
 
     @PluginMethod
@@ -648,8 +673,12 @@ public class LukaSpeechPlugin extends Plugin {
                 Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
                 intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
                 intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, locale);
-                intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5);
+                intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, locale);
+                intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 8);
                 intent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
+                intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1750L);
+                intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1350L);
+                intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 2400L);
                 intent.putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, getActivity().getPackageName());
                 if (preferOffline && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                     intent.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true);
@@ -799,6 +828,9 @@ public class LukaSpeechPlugin extends Plugin {
             ArrayList<String> matches = results != null
                 ? results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                 : null;
+            float[] scores = results != null
+                ? results.getFloatArray(SpeechRecognizer.CONFIDENCE_SCORES)
+                : null;
             if ((matches == null || matches.isEmpty()) && !lastPartialText.isEmpty()) {
                 matches = new ArrayList<>();
                 matches.add(lastPartialText);
@@ -807,6 +839,13 @@ public class LukaSpeechPlugin extends Plugin {
                 if (matches != null && !matches.isEmpty()) {
                     JSObject res = new JSObject();
                     res.put("matches", new JSArray(matches));
+                    if (scores != null && scores.length > 0) {
+                        JSArray confArr = new JSArray();
+                        for (float sc : scores) {
+                            confArr.put(sc);
+                        }
+                        res.put("confidences", confArr);
+                    }
                     res.put("language", activeLocale);
                     activeCall.resolve(res);
                 } else {
@@ -824,9 +863,13 @@ public class LukaSpeechPlugin extends Plugin {
             if (matches != null && !matches.isEmpty()) {
                 String text = matches.get(0);
                 if (text != null && !text.trim().isEmpty()) {
-                    lastPartialText = text.trim();
+                    String trimmed = text.trim();
+                    // Keep the richest captured partial phrase so brief trailing noise never erases spoken words!
+                    if (trimmed.length() >= lastPartialText.length() || lastPartialText.isEmpty()) {
+                        lastPartialText = trimmed;
+                    }
                     JSObject data = new JSObject();
-                    data.put("text", lastPartialText);
+                    data.put("text", trimmed);
                     data.put("matches", new JSArray(matches));
                     notifyListeners("lukaPartial", data);
                 }

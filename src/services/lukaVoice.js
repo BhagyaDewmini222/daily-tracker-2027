@@ -92,26 +92,62 @@ export function detectLanguageProfile(text) {
   };
 }
 
+const APP_DOMAIN_VOICE_RE =
+  /\b(luka|timetable|routine|schedule|task|todo|habit|streak|goal|money|expense|income|spent|lkr|rupee|reminder|remind|water|glass|mood|journal|calendar|insight|progress|weather|sleep|wake|undo|open|add|delete|remove|edit|change)\b|වතුර|වැඩ|වියදම්|ආදායම්|සල්ලි|මතක්|ඉලක්ක|පුරුදු|කාලසටහන්|ලූකා/i;
+
 /**
- * Evaluates all Android speech hypotheses (`matches[0..4]`) and picks the clearest
- * Sinhala or English command/sentence rather than blindly trusting `matches[0]`.
+ * Normalizes common Android ASR phonetic mishearings of Luka's name and app command homophones
+ * so voice detection accurately recognizes Luka & commands in both English and Sinhala!
  */
-export function pickBestTranscriptCandidate(matches = [], commandMatcher = null) {
+export function normalizeVoiceTranscript(raw, lang = "en-US") {
+  let s = String(raw || "").trim().replace(/\s+/g, " ");
+  if (!s) return "";
+
+  // Fix frequent ASR misspellings of "Luka" / "ලූකා"
+  s = s
+    .replace(/\b(luca|lucca|louca|looka|looker|loka|ruka|lukka)\b/gi, "Luka")
+    .replace(/(ලුකා|ලෝකා|ලුක|ලූක)(?=\s|$|[.,!?])/g, "ලූකා");
+
+  // Fix common split command words & currency homophones
+  if (!SINHALA_UNICODE_RE.test(s) || lang === "en-US") {
+    s = s
+      .replace(/\btime\s+table\b/gi, "timetable")
+      .replace(/\bto\s+do\b/gi, "task")
+      .replace(/\bcheck\s+list\b/gi, "checklist")
+      .replace(/\b(?:rupees|rs\.?|l\.k\.r\.?)\b/gi, "LKR")
+      .replace(/\badd\s+a\s+glass\s+of\s+water\b/gi, "add water");
+  }
+
+  return s.replace(/\s+/g, " ").trim();
+}
+
+/**
+ * Evaluates all Android speech hypotheses (`matches[0..7]`) + acoustic `confidences`
+ * and picks the clearest, most accurate Luka command or conversational sentence!
+ */
+export function pickBestTranscriptCandidate(matches = [], commandMatcher = null, confidences = [], lang = "en-US") {
   const list = (Array.isArray(matches) ? matches : [])
-    .map((m) => String(m || "").trim())
+    .map((m) => normalizeVoiceTranscript(m, lang))
     .filter(Boolean);
   if (!list.length) return "";
   if (list.length === 1) return list[0];
 
+  const confList = Array.isArray(confidences) ? confidences : [];
   let best = list[0];
-  let bestScore = -1;
+  let bestScore = -Infinity;
   for (let i = 0; i < list.length; i++) {
     const text = list[i];
-    let score = Math.max(0, 6 - i); // slight natural preference for top acoustic rank
-    if (commandMatcher && commandMatcher(text)) score += 12;
+    let score = Math.max(0, 8 - i * 1.1); // natural preference for top acoustic rank
+    const conf = Number(confList[i]);
+    if (Number.isFinite(conf) && conf >= 0 && conf <= 1) {
+      score += conf * 14;
+    }
+    if (commandMatcher && commandMatcher(text)) score += 18;
+    if (APP_DOMAIN_VOICE_RE.test(text)) score += 5;
     if (REAL_SINHALA_GRAMMAR_RE.test(text)) score += 5;
     if (/\d+/.test(text)) score += 2;
-    if (text.length >= 4) score += 1;
+    if (text.length >= 4) score += 1.5;
+    if (text.split(/\s+/).length >= 2) score += 1.5;
     if (score > bestScore) {
       bestScore = score;
       best = text;
@@ -522,7 +558,9 @@ export async function listenLukaVoiceCommand({
         fallbackLanguage: primaryLanguage === "si-LK" ? "en-US" : "si-LK",
       });
       const matches = Array.isArray(result?.matches) ? result.matches : [];
-      const transcript = pickBestTranscriptCandidate(matches, commandMatcher);
+      const confidences = Array.isArray(result?.confidences) ? result.confidences : [];
+      const detectedLang = result?.detectedLanguage || result?.language || primaryLanguage;
+      const transcript = pickBestTranscriptCandidate(matches, commandMatcher, confidences, detectedLang);
       if (!transcript) {
         return { ok: false, error: "Luka didn't catch that — tap 🎤 and speak again!" };
       }
@@ -530,7 +568,7 @@ export async function listenLukaVoiceCommand({
         ok: true,
         transcript,
         matches,
-        language: result?.detectedLanguage || result?.language || primaryLanguage,
+        language: detectedLang,
       };
     } catch (err) {
       const msg = String(err?.message || "Voice listening stopped.");
@@ -590,7 +628,7 @@ export async function listenLukaVoiceCommand({
         popup: false,
       });
       const matches = Array.isArray(result?.matches) ? result.matches : [];
-      const transcript = pickBestTranscriptCandidate(matches, commandMatcher);
+      const transcript = pickBestTranscriptCandidate(matches, commandMatcher, [], primaryLanguage);
       if (!transcript) {
         return { ok: false, error: "Luka didn't catch that — tap 🎤 and speak again!" };
       }

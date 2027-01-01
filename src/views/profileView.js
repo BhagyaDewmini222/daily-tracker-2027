@@ -6,11 +6,15 @@ import { MAX_BACKUP_BYTES } from "../domain/schema.js";
 import {
   askLukaSmart,
   clearLukaAiHistory,
-  getSavedApkNvidiaKey,
+  detectAiProviderFromKey,
+  disconnectApkAiKey,
+  getActiveAiProviderInfo,
+  getSavedApkAiKey,
+  getSavedApkAiProviderPref,
   isApkNvidiaAiEnabled,
   isLukaNvidiaAiReady,
   setApkNvidiaAiEnabled,
-  setSavedApkNvidiaKey,
+  setSavedApkAiKey,
 } from "../services/lukaNvidiaAi.js";
 import {
   getLastVoiceDiagnostic,
@@ -260,29 +264,58 @@ export function renderProfileView(container, store) {
 
         ${
           isNativeAndroidApk()
-            ? `
+            ? (() => {
+                const activeAi = getActiveAiProviderInfo();
+                const providerPref = getSavedApkAiProviderPref();
+                return `
         <article class="card span-12">
           <div class="card-head">
             <div class="card-head-left">
               <span class="card-icon-badge">${icon("Sparkle", 17)}</span>
               <div>
-                <h2 class="card-title">Luka Hidden AI Assistant (Android App Only)</h2>
-                <p class="card-sub">Powered by Nemotron 3 Ultra 550B + Qwen 4 (English &amp; සිංහල) · Full App Control · Chipmunk Voice · 5m Beast Timer</p>
+                <h2 class="card-title">Luka Universal AI Brain (Android App Only)</h2>
+                <p class="card-sub">Connect 1 API key at a time (Google Gemini, OpenAI, DeepSeek, Claude, Grok, or NVIDIA) · Auto-selects best model · English &amp; සිංහල</p>
               </div>
             </div>
             <span class="badge ${isLukaNvidiaAiReady() ? "badge-ok" : ""}">
-              ${isLukaNvidiaAiReady() ? "NVIDIA AI Active ✓" : "Local Brain Mode"}
+              ${
+                isLukaNvidiaAiReady() && activeAi
+                  ? `${esc(activeAi.shortBadge)} Active ✓`
+                  : "Local Brain Mode"
+              }
             </span>
           </div>
 
           <div class="stack-sm">
+            <div class="inner-tile" style="padding:10px 12px">
+              <div class="row wrap" style="gap:6px">
+                <div class="xs">
+                  <strong class="text-accent">${
+                    activeAi ? `Connected: ${esc(activeAi.name)}` : "No API Key Connected"
+                  }</strong>
+                  ${
+                    activeAi
+                      ? `<span class="muted"> · Auto model: <strong>${esc(activeAi.primaryModel)}</strong> (${esc(activeAi.maskedKey)}${
+                          activeAi.isBuiltIn ? " · built-in" : ""
+                        })</span>`
+                      : `<span class="muted"> · Paste any single API key below and Luka will automatically pick the best model!</span>`
+                  }
+                </div>
+                ${
+                  activeAi
+                    ? `<button type="button" class="btn small ghost" id="disconnectApkAiKeyBtn">Disconnect</button>`
+                    : ""
+                }
+              </div>
+            </div>
+
             <label class="task-row" style="cursor:pointer;padding:8px 11px">
               <input type="checkbox" id="apkAiEnabledToggle" ${isApkNvidiaAiEnabled() ? "checked" : ""}>
-              <span class="small">Enable NVIDIA AI intelligence &amp; app voice control</span>
+              <span class="small">Enable AI intelligence &amp; full app voice control</span>
             </label>
             <label class="task-row" style="cursor:pointer;padding:8px 11px">
               <input type="checkbox" id="apkCatVoiceToggle" ${isLukaVoiceOutputEnabled() ? "checked" : ""}>
-              <span class="small">Cute AI Cat Voice output (speaks English &amp; සිංහල aloud)</span>
+              <span class="small">Cute AI Cat Voice output (Alvin chipmunk · English &amp; සිංහල)</span>
             </label>
             <div class="actions" style="gap:8px">
               <select id="apkVoiceLangSelect" class="field" style="flex:1;min-height:38px" aria-label="Voice input language">
@@ -291,16 +324,31 @@ export function renderProfileView(container, store) {
               </select>
               <button type="button" class="btn small" id="testCatVoiceBtn">🔊 Test Cat Voice</button>
             </div>
-            <div class="actions" style="gap:8px">
-              <input id="apkNvidiaKeyInput" class="field" style="flex:1" type="password" placeholder="${
-                getSavedApkNvidiaKey() ? "Built-in or saved NVIDIA key active (enter to override)…" : "Optional: paste your nvapi-... key (stored only on this phone)"
+            <div class="actions wrap" style="gap:8px">
+              <select id="apkAiProviderSelect" class="field" style="min-width:155px;width:auto;min-height:38px" aria-label="AI provider detection mode">
+                <option value="auto" ${providerPref === "auto" ? "selected" : ""}>Auto-detect (Recommended)</option>
+                <option value="google" ${providerPref === "google" ? "selected" : ""}>Google AI (Gemini)</option>
+                <option value="openai" ${providerPref === "openai" ? "selected" : ""}>OpenAI (GPT)</option>
+                <option value="deepseek" ${providerPref === "deepseek" ? "selected" : ""}>DeepSeek</option>
+                <option value="claude" ${providerPref === "claude" ? "selected" : ""}>Anthropic Claude</option>
+                <option value="grok" ${providerPref === "grok" ? "selected" : ""}>xAI Grok</option>
+                <option value="nvidia" ${providerPref === "nvidia" ? "selected" : ""}>NVIDIA NIM</option>
+              </select>
+              <input id="apkNvidiaKeyInput" class="field" style="flex:1;min-width:180px" type="password" placeholder="${
+                getSavedApkAiKey()
+                  ? "Paste a new key to replace current single active key…"
+                  : "Paste 1 API key: AIza… / sk-… / sk-ant-… / xai-… / nvapi-…"
               }" autocomplete="off">
-              <button type="button" class="btn small primary" id="saveApkNvidiaKeyBtn">Save Key</button>
+            </div>
+            <div id="apkAiKeyPreview" class="xs text-accent" style="min-height:15px"></div>
+            <div class="actions" style="gap:8px">
+              <button type="button" class="btn small primary" id="saveApkNvidiaKeyBtn">Connect Key (1 Active)</button>
               <button type="button" class="btn small" id="testApkNvidiaBtn">Test Luka AI</button>
             </div>
             <div id="apkAiTestResult" class="xs muted" style="min-height:16px"></div>
           </div>
-        </article>`
+        </article>`;
+              })()
             : ""
         }
 
@@ -499,26 +547,68 @@ export function renderProfileView(container, store) {
     }
   });
 
-  container.querySelector("#saveApkNvidiaKeyBtn")?.addEventListener("click", () => {
-    const val = (container.querySelector("#apkNvidiaKeyInput")?.value || "").trim();
-    if (val && !val.startsWith("nvapi-")) {
-      store.notifyToast("NVIDIA API keys start with 'nvapi-'", { tone: "error" });
+  // Live preview of auto-detected provider & optimal model as user pastes a key!
+  const keyInputEl = container.querySelector("#apkNvidiaKeyInput");
+  const providerSelEl = container.querySelector("#apkAiProviderSelect");
+  const keyPreviewEl = container.querySelector("#apkAiKeyPreview");
+  const refreshKeyPreview = () => {
+    if (!keyPreviewEl) return;
+    const raw = (keyInputEl?.value || "").trim();
+    if (!raw) {
+      keyPreviewEl.textContent = "";
       return;
     }
-    setSavedApkNvidiaKey(val);
+    const det = detectAiProviderFromKey(raw, providerSelEl?.value || "auto");
+    if (det) {
+      keyPreviewEl.className = "xs text-ok";
+      keyPreviewEl.textContent = `✦ Detected ${det.name} → Auto-selected model: ${det.primaryModel}`;
+    } else {
+      keyPreviewEl.className = "xs text-warn";
+      keyPreviewEl.textContent = "Key looks too short or unrecognized — paste full key or pick provider above.";
+    }
+  };
+  keyInputEl?.addEventListener("input", refreshKeyPreview);
+  providerSelEl?.addEventListener("change", refreshKeyPreview);
+
+  container.querySelector("#disconnectApkAiKeyBtn")?.addEventListener("click", () => {
+    disconnectApkAiKey();
     clearLukaAiHistory();
-    store.notifyToast(val ? "Device NVIDIA key saved locally ✓" : "Cleared custom override key");
+    store.notifyToast("Disconnected active AI key — Luka switched to Local Brain ✓");
+    store.emit();
+  });
+
+  container.querySelector("#saveApkNvidiaKeyBtn")?.addEventListener("click", () => {
+    const val = (keyInputEl?.value || "").trim();
+    const pref = providerSelEl?.value || "auto";
+    if (!val) {
+      store.notifyToast("Paste an API key (Gemini, OpenAI, DeepSeek, Claude, Grok, or NVIDIA) or tap Disconnect.", {
+        tone: "error",
+      });
+      return;
+    }
+    const det = detectAiProviderFromKey(val, pref);
+    if (!det) {
+      store.notifyToast("Unrecognized API key format — paste a full key or choose the provider first.", {
+        tone: "error",
+      });
+      return;
+    }
+    setSavedApkAiKey(val, pref);
+    setApkNvidiaAiEnabled(true);
+    clearLukaAiHistory();
+    store.notifyToast(`Connected ${det.name} (${det.primaryModel}) — previous key replaced ✓`);
     store.emit();
   });
 
   container.querySelector("#testApkNvidiaBtn")?.addEventListener("click", async () => {
     const out = container.querySelector("#apkAiTestResult");
-    if (out) out.textContent = "Waking Luka's NVIDIA AI brain…";
+    const active = getActiveAiProviderInfo();
+    if (out) out.textContent = `Waking Luka's ${active ? active.name : "AI"} brain…`;
     const res = await askLukaSmart("Say hello and give me 1 quick motivational tip for today!", store.state, store.ui);
     if (out) {
       out.textContent =
         res.poweredBy === "nvidia-ai"
-          ? `✓ NVIDIA AI (${res.model}): ${res.reply}`
+          ? `✓ ${res.providerName || "AI"} (${res.model}): ${res.reply}`
           : `Local Brain fallback${res.aiDiagnostic ? ` (${res.aiDiagnostic})` : ""}: ${res.reply}`;
     }
   });
