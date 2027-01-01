@@ -461,7 +461,13 @@ export async function listenLukaVoiceCommand({
         language: result?.detectedLanguage || result?.language || primaryLanguage,
       };
     } catch (err) {
-      return { ok: false, error: err?.message || "Voice listening stopped." };
+      const msg = String(err?.message || "Voice listening stopped.");
+      // If user manually stopped or denied permission, return right away;
+      // otherwise fall through to community SpeechRecognition as a Stage-5 backup!
+      const fatalForFallback = /permission|stopped|didn't catch|didn't hear/i.test(msg);
+      if (fatalForFallback || !win?.Capacitor?.Plugins?.SpeechRecognition) {
+        return { ok: false, error: msg };
+      }
     } finally {
       for (const h of handles) {
         try {

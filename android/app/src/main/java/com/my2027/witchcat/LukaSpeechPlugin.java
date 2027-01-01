@@ -4,6 +4,8 @@ import android.Manifest;
 import android.content.Intent;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.speech.RecognitionListener;
 import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
@@ -19,13 +21,17 @@ import com.getcapacitor.annotation.PermissionCallback;
 import java.util.ArrayList;
 
 /**
- * Custom Native Android Bilingual Background Speech Recognizer for Luka.
+ * Self-Healing Native Android Background Speech Recognizer for Luka.
  * - Runs 100% silently in the background (ZERO Google popup dialog!).
- * - Simultaneously recognizes Sinhala (si-LK) AND English (en-US / en-LK) using Android's
- *   multi-language extras + Android 14+ automatic language detection & switching.
- * - Streams real-time partial transcripts (`lukaPartial`) and live mic loudness (`lukaVoiceLevel`)
- *   so Luka's mini-figure ears and soundwaves react live to your voice!
- * - Automatically falls back from `si-LK` to `en-US` if a phone lacks the Sinhala recognizer pack.
+ * - Uses ONLY clean, rock-solid standard Android RecognizerIntent extras (removing unstable
+ *   API-34 cloud language-switch flags that trigger false ERROR_NETWORK on Google Speech Services!).
+ * - 4-Stage Automatic Recovery Cascade (if a phone/network hits ERROR_NETWORK / ERROR_SERVER /
+ *   missing language pack, transparently falls back in ~180ms without bothering the user):
+ *     Stage 0: Clean bilingual `si-LK` on standard SpeechRecognizer (hears Sinhala + English!)
+ *     Stage 1: Clean `en-US` on standard SpeechRecognizer
+ *     Stage 2: Offline-preferred (`EXTRA_PREFER_OFFLINE = true`) on standard SpeechRecognizer
+ *     Stage 3: Android 12+ On-Device SpeechRecognizer (`createOnDeviceSpeechRecognizer`)
+ * - Streams live partial words (`lukaPartial`) & live voice loudness (`lukaVoiceLevel`).
  */
 @CapacitorPlugin(
     name = "LukaSpeech",
@@ -35,18 +41,26 @@ import java.util.ArrayList;
 )
 public class LukaSpeechPlugin extends Plugin {
 
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private SpeechRecognizer recognizer;
     private PluginCall activeCall;
     private boolean isListening = false;
-    private boolean triedFallback = false;
-    private String lastPartialText = "";
+    private int currentStage = 0;
+    private String primaryLocale = "si-LK";
+    private String fallbackLocale = "en-US";
     private String activeLocale = "si-LK";
-    private String detectedLangTag = "";
+    private String lastPartialText = "";
 
     @PluginMethod
     public void available(PluginCall call) {
+        boolean std = SpeechRecognizer.isRecognitionAvailable(getContext());
+        boolean onDevice = false;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            onDevice = SpeechRecognizer.isOnDeviceRecognitionAvailable(getContext());
+        }
         JSObject ret = new JSObject();
-        ret.put("available", SpeechRecognizer.isRecognitionAvailable(getContext()));
+        ret.put("available", std || onDevice);
+        ret.put("onDevice", onDevice);
         call.resolve(ret);
     }
 
@@ -77,8 +91,11 @@ public class LukaSpeechPlugin extends Plugin {
 
     @PluginMethod
     public void startBilingual(PluginCall call) {
-        if (!SpeechRecognizer.isRecognitionAvailable(getContext())) {
-            call.reject("Speech recognition service is not available on this device.");
+        boolean std = SpeechRecognizer.isRecognitionAvailable(getContext());
+        boolean onDevice = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            SpeechRecognizer.isOnDeviceRecognitionAvailable(getContext());
+        if (!std && !onDevice) {
+            call.reject("Speech recognition service is not available on this phone.");
             return;
         }
         if (getPermissionState("microphone") != PermissionState.GRANTED) {
@@ -86,23 +103,18 @@ public class LukaSpeechPlugin extends Plugin {
             return;
         }
 
-        // Default primary = "si-LK" with additional ["en-US", "en-LK", "si-LK"] because
-        // Google's Sri Lankan recognizer handles BOTH Sinhala & English code-switching!
-        final String primary = call.getString("primaryLanguage", "si-LK");
-        final String fallback = call.getString("fallbackLanguage", "en-US");
-
-        triedFallback = false;
+        primaryLocale = call.getString("primaryLanguage", "si-LK");
+        fallbackLocale = call.getString("fallbackLanguage", "en-US");
+        currentStage = std ? 0 : 3;
         lastPartialText = "";
-        detectedLangTag = "";
-        activeLocale = primary;
         activeCall = call;
 
-        startInternal(primary, fallback);
+        startStage(currentStage);
     }
 
     @PluginMethod
     public void stop(PluginCall call) {
-        getBridge().getWebView().post(() -> {
+        mainHandler.post(() -> {
             try {
                 if (recognizer != null && isListening) {
                     recognizer.stopListening();
@@ -119,7 +131,6 @@ public class LukaSpeechPlugin extends Plugin {
                     arr.put(lastPartialText);
                     res.put("matches", arr);
                     res.put("language", activeLocale);
-                    res.put("detectedLanguage", detectedLangTag);
                     activeCall.resolve(res);
                 } else {
                     activeCall.reject("Listening stopped.");
@@ -130,56 +141,87 @@ public class LukaSpeechPlugin extends Plugin {
         });
     }
 
-    private void startInternal(final String primaryLang, final String fallbackLang) {
-        getBridge().getWebView().post(() -> {
+    private void startStage(final int stage) {
+        mainHandler.post(() -> {
+            if (activeCall == null) return;
             try {
                 destroyRecognizer();
-                recognizer = SpeechRecognizer.createSpeechRecognizer(getActivity());
-                recognizer.setRecognitionListener(new LukaListener(fallbackLang));
 
+                boolean useOnDevice = false;
+                boolean preferOffline = false;
+                String locale = primaryLocale;
+
+                if (stage == 0) {
+                    locale = primaryLocale; // Clean bilingual si-LK
+                } else if (stage == 1) {
+                    locale = fallbackLocale; // Clean en-US
+                } else if (stage == 2) {
+                    locale = fallbackLocale;
+                    preferOffline = true; // Offline speech pack fallback
+                } else if (stage == 3 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    if (SpeechRecognizer.isOnDeviceRecognitionAvailable(getContext())) {
+                        locale = fallbackLocale;
+                        useOnDevice = true; // Android 12+ On-Device Recognizer (zero cloud needed!)
+                    } else {
+                        failActiveCall("Speech service unavailable — try typing to Luka!");
+                        return;
+                    }
+                } else {
+                    failActiveCall("Couldn't connect to phone speech service — try typing to Luka!");
+                    return;
+                }
+
+                if (useOnDevice && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    recognizer = SpeechRecognizer.createOnDeviceSpeechRecognizer(getContext());
+                } else {
+                    recognizer = SpeechRecognizer.createSpeechRecognizer(getContext());
+                }
+
+                recognizer.setRecognitionListener(new LukaListener(stage));
+
+                // Keep RecognizerIntent 100% clean & standard so Google Speech Services NEVER rejects with false ERROR_NETWORK!
                 Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
                 intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
-                intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, primaryLang);
-                intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, primaryLang);
-                intent.putExtra(RecognizerIntent.EXTRA_ONLY_RETURN_LANGUAGE_PREFERENCE, false);
+                intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, locale);
                 intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5);
                 intent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
                 intent.putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, getActivity().getPackageName());
-
-                // Multi-language bilingual hints supported by Google Speech Services across Android 7–15!
-                intent.putExtra(
-                    "android.speech.extra.EXTRA_ADDITIONAL_LANGUAGES",
-                    new String[] { "en-US", "si-LK", "en-LK" }
-                );
-
-                // Generous natural speaking pauses so Sinhala/English sentences aren't cut off mid-thought
-                intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1900L);
-                intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L);
-                intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 1200L);
-
-                // Android 14+ (API 34+) official live language detection & automatic switching!
-                if (Build.VERSION.SDK_INT >= 34) {
-                    ArrayList<String> allowed = new ArrayList<>();
-                    allowed.add("si-LK");
-                    allowed.add("en-US");
-                    intent.putExtra("android.speech.extra.ENABLE_LANGUAGE_DETECTION", true);
-                    intent.putStringArrayListExtra("android.speech.extra.LANGUAGE_DETECTION_ALLOWED_LANGUAGES", allowed);
-                    intent.putExtra("android.speech.extra.ENABLE_LANGUAGE_SWITCH", "high_precision");
-                    intent.putStringArrayListExtra("android.speech.extra.LANGUAGE_SWITCH_ALLOWED_LANGUAGES", allowed);
+                if (preferOffline && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    intent.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true);
                 }
 
-                activeLocale = primaryLang;
+                activeLocale = locale;
+                currentStage = stage;
                 isListening = true;
                 recognizer.startListening(intent);
                 emitState("ready");
             } catch (Exception ex) {
                 isListening = false;
-                if (activeCall != null) {
-                    activeCall.reject(ex.getMessage() != null ? ex.getMessage() : "Could not start microphone.");
-                    activeCall = null;
+                if (stage < 3) {
+                    scheduleNextStage(stage + 1);
+                } else {
+                    failActiveCall(ex.getMessage() != null ? ex.getMessage() : "Could not start microphone.");
                 }
             }
         });
+    }
+
+    private void scheduleNextStage(final int nextStage) {
+        destroyRecognizer();
+        mainHandler.postDelayed(() -> {
+            if (activeCall != null) {
+                startStage(nextStage);
+            }
+        }, 180L);
+    }
+
+    private void failActiveCall(String message) {
+        isListening = false;
+        emitState("stopped");
+        if (activeCall != null) {
+            activeCall.reject(message);
+            activeCall = null;
+        }
     }
 
     private void destroyRecognizer() {
@@ -198,15 +240,16 @@ public class LukaSpeechPlugin extends Plugin {
         JSObject data = new JSObject();
         data.put("status", status);
         data.put("language", activeLocale);
+        data.put("stage", currentStage);
         notifyListeners("listeningState", data);
     }
 
     private class LukaListener implements RecognitionListener {
 
-        private final String fallbackLang;
+        private final int stageAtStart;
 
-        LukaListener(String fallbackLang) {
-            this.fallbackLang = fallbackLang;
+        LukaListener(int stageAtStart) {
+            this.stageAtStart = stageAtStart;
         }
 
         @Override
@@ -236,50 +279,43 @@ public class LukaSpeechPlugin extends Plugin {
         }
 
         @Override
-        public void onLanguageDetection(Bundle results) {
-            if (results != null) {
-                String lang = results.getString("detected_language", "");
-                if (lang != null && !lang.isEmpty()) {
-                    detectedLangTag = lang;
-                }
-            }
-        }
-
-        @Override
         public void onError(int error) {
             isListening = false;
 
-            // If we already captured a clear partial phrase right before timeout/no-match, deliver it!
-            if (
-                (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) &&
-                !lastPartialText.isEmpty() &&
-                activeCall != null
-            ) {
+            // 1. Rescue any clear partial phrase already heard before timeout/no-match/network blip!
+            if (!lastPartialText.isEmpty() && activeCall != null) {
                 JSObject res = new JSObject();
                 JSArray arr = new JSArray();
                 arr.put(lastPartialText);
                 res.put("matches", arr);
                 res.put("language", activeLocale);
-                res.put("detectedLanguage", detectedLangTag);
                 activeCall.resolve(res);
                 activeCall = null;
                 emitState("stopped");
                 return;
             }
 
-            // If Sinhala recognizer pack is unavailable on this phone, transparently retry with en-US!
-            boolean langPackError = (error == 12 || error == 13); // ERROR_LANGUAGE_NOT_SUPPORTED / UNAVAILABLE
-            if (langPackError && !triedFallback && fallbackLang != null && !fallbackLang.equals(activeLocale)) {
-                triedFallback = true;
-                startInternal(fallbackLang, null);
+            // 2. Self-heal transparently across Stages 0 -> 1 -> 2 -> 3 on network/server/locale errors!
+            boolean recoverable =
+                error == SpeechRecognizer.ERROR_NETWORK ||
+                error == SpeechRecognizer.ERROR_NETWORK_TIMEOUT ||
+                error == SpeechRecognizer.ERROR_SERVER ||
+                error == SpeechRecognizer.ERROR_CLIENT ||
+                error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY ||
+                error == 12 || // ERROR_LANGUAGE_NOT_SUPPORTED
+                error == 13;   // ERROR_LANGUAGE_UNAVAILABLE
+
+            if (recoverable && stageAtStart < 3 && activeCall != null) {
+                int next = stageAtStart + 1;
+                if (next == 3 && Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+                    failActiveCall(mapError(error));
+                    return;
+                }
+                scheduleNextStage(next);
                 return;
             }
 
-            emitState("stopped");
-            if (activeCall != null) {
-                activeCall.reject(mapError(error));
-                activeCall = null;
-            }
+            failActiveCall(mapError(error));
         }
 
         @Override
@@ -298,10 +334,9 @@ public class LukaSpeechPlugin extends Plugin {
                     JSObject res = new JSObject();
                     res.put("matches", new JSArray(matches));
                     res.put("language", activeLocale);
-                    res.put("detectedLanguage", detectedLangTag);
                     activeCall.resolve(res);
                 } else {
-                    activeCall.reject("Didn't catch that — speak again!");
+                    activeCall.reject("Didn't catch that — tap 🎤 and speak again!");
                 }
                 activeCall = null;
             }
@@ -330,18 +365,18 @@ public class LukaSpeechPlugin extends Plugin {
         private String mapError(int code) {
             switch (code) {
                 case SpeechRecognizer.ERROR_NO_MATCH:
-                    return "Luka didn't catch that — try speaking a bit closer!";
+                    return "Luka didn't catch that — speak a bit closer!";
                 case SpeechRecognizer.ERROR_SPEECH_TIMEOUT:
                     return "Didn't hear voice yet — tap 🎤 and speak!";
                 case SpeechRecognizer.ERROR_NETWORK:
                 case SpeechRecognizer.ERROR_NETWORK_TIMEOUT:
-                    return "Voice recognition needs internet — check connection!";
+                    return "Phone Google Speech service couldn't connect (err " + code + ") — check Google app network or type to Luka!";
                 case SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS:
                     return "Microphone permission is needed.";
                 case SpeechRecognizer.ERROR_RECOGNIZER_BUSY:
                     return "Mic is busy — wait a second and tap 🎤 again!";
                 default:
-                    return "Couldn't hear clearly — tap 🎤 to try again!";
+                    return "Speech hiccup (err " + code + ") — tap 🎤 to try again!";
             }
         }
     }

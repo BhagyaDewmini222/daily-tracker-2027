@@ -4,8 +4,9 @@
  */
 
 import { getDaySummary } from "../domain/algorithms.js";
-import { diffDays, formatDateKey } from "../utils/date.js";
-import { formatLKR } from "../utils/format.js";
+import { TIMETABLE_TEMPLATES } from "../domain/templates.js";
+import { addDays, diffDays, formatDateKey, isValidDateKey } from "../utils/date.js";
+import { formatLKR, uid } from "../utils/format.js";
 import { detectUserLanguage } from "./lukaVoice.js";
 
 const VALID_PAGES = {
@@ -273,8 +274,53 @@ export function parseLocalVoiceOrTextCommand(rawText) {
     return { type: "set_mood", mood: normalizeMood(text) };
   }
 
-  // 15. Open / Navigate Page (English + Sinhala + Sinhala-phonetic English like "ඕපන් මනී", "මුදල් පෙන්නන්න")
-  const navMatch = text.match(/^(?:open|go to|show|switch to|view)\s+(?:my\s+)?([a-z]+)/i);
+  // 15. Timetable Create / Edit / Delete / Clear / Template / Open
+  if (/(clear|delete all|remove all|wipe)\s+(?:my\s+)?timetable|කාලසටහන මකන්න/i.test(low)) {
+    return { type: "clear_timetable" };
+  }
+  const tplMatch = text.match(/(?:apply|load|use|create|make)\s+(?:a\s+)?(student|university|office|al_original|a\/l|study)\s+(?:timetable|schedule|routine)/i);
+  if (tplMatch) {
+    const raw = tplMatch[1].toLowerCase();
+    const key = raw === "a/l" ? "al_original" : raw === "study" ? "student" : raw;
+    return { type: "apply_timetable_template", template: key };
+  }
+  const addTtMatch = text.match(
+    /^(?:add to timetable|add timetable(?: row)?|schedule)\s+(?:at\s+)?(\d{1,2}(?::\d{2})?\s*(?:am|pm)?)\s*[-:]?\s*(.+)/i
+  );
+  if (addTtMatch) {
+    return { type: "add_timetable_row", time: addTtMatch[1].trim().toUpperCase(), task: addTtMatch[2].trim() };
+  }
+  const delTtMatch = text.match(/^(?:delete|remove)\s+(?:from\s+)?(?:timetable|schedule|routine)\s*[:\-]?\s*(.+)/i);
+  if (delTtMatch) {
+    return { type: "delete_timetable_row", query: delTtMatch[1].trim() };
+  }
+  if (/(open|edit|show)\s+(?:my\s+)?(?:timetable|schedule)\s*(?:builder|editor)?|කාලසටහන හදන්න/i.test(low)) {
+    return { type: "open_timetable_editor" };
+  }
+
+  // 16. Delete specific Task / Habit / Goal / Reminder / Expense
+  const delTask = text.match(/^(?:delete|remove)\s+(?:quick\s+)?task\s+(.+)/i);
+  if (delTask) return { type: "delete_quick_task", query: delTask[1].trim() };
+  const delHabit = text.match(/^(?:delete|remove)\s+habit\s+(.+)/i);
+  if (delHabit) return { type: "delete_habit", query: delHabit[1].trim() };
+  const delGoal = text.match(/^(?:delete|remove)\s+goal\s+(.+)/i);
+  if (delGoal) return { type: "delete_goal", query: delGoal[1].trim() };
+  const delRem = text.match(/^(?:delete|remove)\s+reminder\s+(.+)/i);
+  if (delRem) return { type: "delete_reminder", query: delRem[1].trim() };
+  const delTx = text.match(/^(?:delete|remove)\s+(?:expense|income|transaction)\s+(.+)/i);
+  if (delTx) return { type: "delete_transaction", query: delTx[1].trim() };
+
+  // 17. Go back / Date switching ("go back", "show tomorrow", "go to yesterday", "jump to today")
+  if (/^(go back|back|previous page|ආපසු යන්න)$/i.test(text)) {
+    return { type: "go_back" };
+  }
+  if (/(show|open|go to|switch to)\s+(today|tomorrow|yesterday)/i.test(low)) {
+    const m = low.match(/(today|tomorrow|yesterday)/i);
+    return { type: "select_date", date: m[1].toLowerCase() };
+  }
+
+  // 18. Open / Navigate Page (English + Sinhala + Sinhala-phonetic English like "ඕපන් මනී", "මුදල් පෙන්නන්න")
+  const navMatch = text.match(/^(?:open|go to|move to|show|switch to|view)\s+(?:my\s+)?([a-z]+)/i);
   if (navMatch) {
     const page = VALID_PAGES[navMatch[1].toLowerCase()];
     if (page) return { type: "navigate", page };
@@ -493,14 +539,377 @@ export function executeLukaAgentAction(action, store, spiritCtrl = null) {
     case "add_timetable_row": {
       const task = String(action.task || "").trim();
       if (!task) return { executed: false };
-      store.startEditingRoutine();
-      store.addRoutineDraftRow(String(action.time || "08:00 AM"), task);
+      store.saveUndoSnapshot("timetable update");
+      const current = (store.state.routine || []).map((r) => ({ ...r }));
+      current.push({ id: uid("rt"), time: String(action.time || "").trim(), task });
+      store.ui.routineDraft = current;
       store.saveRoutineDraft();
       return {
         executed: true,
         emotion: "giggle",
-        summaryEn: `Added "${task}" to your Daily Timetable! ⏰`,
+        summaryEn: `Added "${task}"${action.time ? ` (${action.time})` : ""} to your Timetable! ⏰`,
         summarySi: `"${task}" ඔයාගේ දෛනික කාලසටහනට එකතු කළා! ⏰`,
+      };
+    }
+
+    case "create_timetable": {
+      const rawRows = Array.isArray(action.rows) ? action.rows : [];
+      const rows = rawRows
+        .map((r) => ({
+          id: uid("rt"),
+          time: String(r?.time || "").trim(),
+          task: String(r?.task || r?.title || "").trim(),
+        }))
+        .filter((r) => r.task.length > 0);
+      if (!rows.length) return { executed: false };
+      store.saveUndoSnapshot("create timetable");
+      store.ui.routineDraft = rows;
+      store.saveRoutineDraft();
+      if (store.ui.page !== "Home") store.navigate("Home");
+      return {
+        executed: true,
+        emotion: "giggle",
+        summaryEn: `Created your new ${rows.length}-block Daily Timetable! ⏰✨`,
+        summarySi: `බ්ලොක් ${rows.length} කින් අලුත් දෛනික කාලසටහන හැදුවා! ⏰✨`,
+      };
+    }
+
+    case "apply_timetable_template": {
+      const key = String(action.template || "student").toLowerCase();
+      const tplKey = TIMETABLE_TEMPLATES[key] ? key : "student";
+      store.saveUndoSnapshot("apply timetable template");
+      store.applyRoutineTemplate(tplKey);
+      store.saveRoutineDraft();
+      if (store.ui.page !== "Home") store.navigate("Home");
+      return {
+        executed: true,
+        emotion: "giggle",
+        summaryEn: `Loaded the ${TIMETABLE_TEMPLATES[tplKey].label} timetable for you! ⏰✨`,
+        summarySi: `${TIMETABLE_TEMPLATES[tplKey].label} කාලසටහන දැම්මා! ⏰✨`,
+      };
+    }
+
+    case "edit_timetable_row": {
+      const routine = store.state.routine || [];
+      const q = String(action.query || "").trim().toLowerCase();
+      let idx = typeof action.index === "number" && action.index >= 0 && action.index < routine.length
+        ? action.index
+        : routine.findIndex(
+            (r) =>
+              (q && r.task.toLowerCase().includes(q)) ||
+              (q && String(r.time || "").toLowerCase().includes(q))
+          );
+      if (idx < 0) return { executed: false };
+      store.saveUndoSnapshot("edit timetable row");
+      const next = routine.map((r) => ({ ...r }));
+      if (action.newTime !== undefined && action.newTime !== null) next[idx].time = String(action.newTime).trim();
+      if (action.newTask !== undefined && action.newTask !== null && String(action.newTask).trim()) {
+        next[idx].task = String(action.newTask).trim();
+      }
+      store.ui.routineDraft = next;
+      store.saveRoutineDraft();
+      return {
+        executed: true,
+        emotion: "giggle",
+        summaryEn: `Updated timetable block to "${next[idx].task}" (${next[idx].time || "Anytime"})! ⏰`,
+        summarySi: `කාලසටහන "${next[idx].task}" ලෙස වෙනස් කළා! ⏰`,
+      };
+    }
+
+    case "delete_timetable_row": {
+      const routine = store.state.routine || [];
+      const q = String(action.query || "").trim().toLowerCase();
+      const idx =
+        typeof action.index === "number" && action.index >= 0 && action.index < routine.length
+          ? action.index
+          : routine.findIndex(
+              (r) =>
+                (q && r.task.toLowerCase().includes(q)) ||
+                (q && String(r.time || "").toLowerCase().includes(q))
+            );
+      if (idx < 0) return { executed: false };
+      const removed = routine[idx];
+      store.saveUndoSnapshot("delete timetable row");
+      store.ui.routineDraft = routine.filter((_, i) => i !== idx).map((r) => ({ ...r }));
+      store.saveRoutineDraft();
+      return {
+        executed: true,
+        emotion: "friendly",
+        summaryEn: `Removed "${removed.task}" from your timetable! 🐾`,
+        summarySi: `"${removed.task}" කාලසටහනෙන් ඉවත් කළා! 🐾`,
+      };
+    }
+
+    case "clear_timetable": {
+      store.saveUndoSnapshot("clear timetable");
+      store.ui.routineDraft = [];
+      store.saveRoutineDraft();
+      return {
+        executed: true,
+        emotion: "friendly",
+        summaryEn: "Cleared your Daily Timetable (say Undo anytime to restore it)! 🐾",
+        summarySi: "දෛනික කාලසටහන මැකුවා (ආපසු ගන්න ඕනේ නම් Undo කියන්න)! 🐾",
+      };
+    }
+
+    case "open_timetable_editor": {
+      store.openTimetableBuilder();
+      return {
+        executed: true,
+        emotion: "friendly",
+        summaryEn: "Opened your Timetable Builder! ⏰",
+        summarySi: "කාලසටහන් සැකසුම විවෘත කළා! ⏰",
+      };
+    }
+
+    case "edit_quick_task": {
+      const q = String(action.query || "").trim().toLowerCase();
+      const newText = String(action.newText || "").trim();
+      const list = store.state.days[today]?.quickTasks || [];
+      const qt = list.find((t) => q && t.text.toLowerCase().includes(q));
+      if (!qt || !newText) return { executed: false };
+      store.editQuickTask(qt.id, newText, today);
+      return {
+        executed: true,
+        emotion: "giggle",
+        summaryEn: `Updated task to "${newText}"! ✨`,
+        summarySi: `වැඩේ "${newText}" ලෙස වෙනස් කළා! ✨`,
+      };
+    }
+
+    case "delete_quick_task": {
+      const q = String(action.query || "").trim().toLowerCase();
+      const list = store.state.days[today]?.quickTasks || [];
+      const qt = list.find((t) => q && t.text.toLowerCase().includes(q));
+      if (!qt) return { executed: false };
+      store.deleteQuickTask(qt.id, today);
+      return {
+        executed: true,
+        emotion: "friendly",
+        summaryEn: `Deleted task "${qt.text}"! 🐾`,
+        summarySi: `"${qt.text}" වැඩේ මැකුවා! 🐾`,
+      };
+    }
+
+    case "reset_day_progress": {
+      store.resetDayProgress(today);
+      return {
+        executed: true,
+        emotion: "friendly",
+        summaryEn: "Reset today's checklist progress! 🔄",
+        summarySi: "අද වැඩ ලැයිස්තුව ආරම්භයට ගෙනාවා! 🔄",
+      };
+    }
+
+    case "delete_habit": {
+      const q = String(action.query || "").trim().toLowerCase();
+      const hb = (store.state.habits || []).find((h) => q && h.name.toLowerCase().includes(q));
+      if (!hb) return { executed: false };
+      store.deleteHabit(hb.id);
+      return {
+        executed: true,
+        emotion: "friendly",
+        summaryEn: `Removed habit "${hb.name}"! 🐾`,
+        summarySi: `"${hb.name}" පුරුද්ද ඉවත් කළා! 🐾`,
+      };
+    }
+
+    case "toggle_goal_complete": {
+      const q = String(action.query || "").trim().toLowerCase();
+      const g = (store.state.goals || []).find((x) => q && x.title.toLowerCase().includes(q));
+      if (!g) return { executed: false };
+      store.toggleGoalComplete(g.id);
+      return {
+        executed: true,
+        emotion: "giggle",
+        summaryEn: `Marked goal "${g.title}" ${g.completed ? "completed" : "reopened"}! 🎯`,
+        summarySi: `"${g.title}" ඉලක්කය යාවත්කාලීන කළා! 🎯`,
+      };
+    }
+
+    case "delete_goal": {
+      const q = String(action.query || "").trim().toLowerCase();
+      const g = (store.state.goals || []).find((x) => q && x.title.toLowerCase().includes(q));
+      if (!g) return { executed: false };
+      store.deleteGoal(g.id);
+      return {
+        executed: true,
+        emotion: "friendly",
+        summaryEn: `Deleted goal "${g.title}"! 🐾`,
+        summarySi: `"${g.title}" ඉලක්කය මැකුවා! 🐾`,
+      };
+    }
+
+    case "edit_transaction": {
+      const q = String(action.query || "").trim().toLowerCase();
+      const tx = [...(store.state.transactions || [])]
+        .reverse()
+        .find((t) => q && (t.desc.toLowerCase().includes(q) || String(t.amount) === q));
+      if (!tx) return { executed: false };
+      const ok = store.updateTransaction(tx.id, {
+        desc: action.desc || tx.desc,
+        amount: action.amount !== undefined ? Number(action.amount) : tx.amount,
+        category: action.category || tx.category,
+        date: action.date || tx.date,
+      });
+      if (!ok) return { executed: false };
+      return {
+        executed: true,
+        emotion: "giggle",
+        summaryEn: `Updated transaction "${action.desc || tx.desc}"! 💸`,
+        summarySi: `ගනුදෙනුව යාවත්කාලීන කළා! 💸`,
+      };
+    }
+
+    case "delete_transaction": {
+      const q = String(action.query || "").trim().toLowerCase();
+      const tx = [...(store.state.transactions || [])]
+        .reverse()
+        .find((t) => q && (t.desc.toLowerCase().includes(q) || String(t.amount) === q));
+      if (!tx) return { executed: false };
+      store.deleteTransaction(tx.id);
+      return {
+        executed: true,
+        emotion: "friendly",
+        summaryEn: `Removed ${formatLKR(tx.amount)} (${tx.desc})! 💸`,
+        summarySi: `${formatLKR(tx.amount)} (${tx.desc}) මැකුවා! 💸`,
+      };
+    }
+
+    case "set_finance_filter": {
+      store.setFinanceMonthFilter(String(action.month || "all"));
+      return {
+        executed: true,
+        emotion: "friendly",
+        summaryEn: `Filtered Money view to ${action.month || "all months"}! 💸`,
+        summarySi: `මුදල් පෙරහන යාවත්කාලීන කළා! 💸`,
+      };
+    }
+
+    case "edit_reminder": {
+      const q = String(action.query || "").trim().toLowerCase();
+      const rem = (store.state.reminders || []).find((r) => q && r.text.toLowerCase().includes(q));
+      if (!rem) return { executed: false };
+      const at = action.at || (action.inMinutes ? futureIsoInMinutes(action.inMinutes) : rem.at);
+      const ok = store.updateReminder(rem.id, { text: action.text || rem.text, at });
+      if (!ok) return { executed: false };
+      return {
+        executed: true,
+        emotion: "friendly",
+        summaryEn: `Updated reminder "${action.text || rem.text}"! 🔔`,
+        summarySi: `මතක් කිරීම යාවත්කාලීන කළා! 🔔`,
+      };
+    }
+
+    case "complete_reminder": {
+      const q = String(action.query || "").trim().toLowerCase();
+      const rem = (store.state.reminders || []).find((r) => !r.done && q && r.text.toLowerCase().includes(q));
+      if (!rem) return { executed: false };
+      store.toggleReminderDone(rem.id);
+      return {
+        executed: true,
+        emotion: "giggle",
+        summaryEn: `Completed reminder "${rem.text}"! 🔔`,
+        summarySi: `"${rem.text}" මතක් කිරීම ඉවරයි! 🔔`,
+      };
+    }
+
+    case "snooze_reminder": {
+      const q = String(action.query || "").trim().toLowerCase();
+      const rem = (store.state.reminders || []).find((r) => !r.done && (!q || r.text.toLowerCase().includes(q)));
+      if (!rem) return { executed: false };
+      const mins = Math.max(5, Math.min(240, Number(action.minutes) || 15));
+      store.snoozeReminder(rem.id, mins);
+      return {
+        executed: true,
+        emotion: "friendly",
+        summaryEn: `Snoozed "${rem.text}" for ${mins} minutes! ⏰`,
+        summarySi: `"${rem.text}" විනාඩි ${mins}කින් කල් දැම්මා! ⏰`,
+      };
+    }
+
+    case "delete_reminder": {
+      const q = String(action.query || "").trim().toLowerCase();
+      const rem = (store.state.reminders || []).find((r) => q && r.text.toLowerCase().includes(q));
+      if (!rem) return { executed: false };
+      store.deleteReminder(rem.id);
+      return {
+        executed: true,
+        emotion: "friendly",
+        summaryEn: `Deleted reminder "${rem.text}"! 🔔`,
+        summarySi: `"${rem.text}" මතක් කිරීම මැකුවා! 🔔`,
+      };
+    }
+
+    case "clear_completed_reminders": {
+      store.clearCompletedReminders();
+      return {
+        executed: true,
+        emotion: "friendly",
+        summaryEn: "Cleared all completed reminders! ✨",
+        summarySi: "ඉවර වුණු මතක් කිරීම් සේරම ඉවත් කළා! ✨",
+      };
+    }
+
+    case "select_date": {
+      const raw = String(action.date || "today").trim().toLowerCase();
+      let target = today;
+      if (raw === "tomorrow") target = addDays(today, 1);
+      else if (raw === "yesterday") target = addDays(today, -1);
+      else if (isValidDateKey(raw)) target = raw;
+      store.selectDate(target);
+      return {
+        executed: true,
+        emotion: "friendly",
+        summaryEn: `Switched view to ${target}! 📅`,
+        summarySi: `${target} දිනයට මාරු කළා! 📅`,
+      };
+    }
+
+    case "shift_calendar": {
+      const delta = Number(action.delta) >= 0 ? 1 : -1;
+      store.shiftCalendarMonth(delta);
+      return {
+        executed: true,
+        emotion: "friendly",
+        summaryEn: delta > 0 ? "Moved calendar to next month! 📅" : "Moved calendar to previous month! 📅",
+        summarySi: delta > 0 ? "ඊළඟ මාසයට මාරු කළා! 📅" : "පසුගිය මාසයට මාරු කළා! 📅",
+      };
+    }
+
+    case "go_back": {
+      store.goBack();
+      return {
+        executed: true,
+        emotion: "friendly",
+        summaryEn: "Went back to your previous screen! ↩",
+        summarySi: "කලින් පිටුවට ආපසු ගියා! ↩",
+      };
+    }
+
+    case "update_profile": {
+      store.updateProfile({
+        name: action.name !== undefined ? action.name : store.state.profile.name,
+        targetYear: action.targetYear !== undefined ? action.targetYear : store.state.profile.targetYear,
+        waterGoal: action.waterGoal !== undefined ? action.waterGoal : store.state.profile.waterGoal,
+        ambientMotion: action.ambientMotion !== undefined ? action.ambientMotion : store.state.profile.ambientMotion,
+        mobileDensity: action.mobileDensity !== undefined ? action.mobileDensity : store.state.profile.mobileDensity,
+      });
+      return {
+        executed: true,
+        emotion: "giggle",
+        summaryEn: "Updated your app settings! ✨",
+        summarySi: "ඔයාගේ සැකසුම් යාවත්කාලීන කළා! ✨",
+      };
+    }
+
+    case "set_cat_pose": {
+      store.setCatPose(String(action.pose || "perched"));
+      return {
+        executed: true,
+        emotion: "purring",
+        summaryEn: "Changed Luka's pose! 🐾",
+        summarySi: "ලූකාගේ ඉරියව්ව වෙනස් කළා! 🐾",
       };
     }
 
@@ -559,6 +968,28 @@ export function executeLukaAgentAction(action, store, spiritCtrl = null) {
     default:
       return { executed: false };
   }
+}
+
+/**
+ * Executes a batch of one or more Luka agent actions cleanly in sequence (up to 6 actions per turn).
+ */
+export function executeLukaActionBatch(actions, store, spiritCtrl = null) {
+  const list = Array.isArray(actions) ? actions.slice(0, 6) : actions ? [actions] : [];
+  const executedTypes = [];
+  let lastRes = null;
+  for (const act of list) {
+    if (!act || !act.type || act.type === "none") continue;
+    const res = executeLukaAgentAction(act, store, spiritCtrl);
+    if (res.executed) {
+      executedTypes.push(act.type);
+      lastRes = res;
+    }
+  }
+  return {
+    executed: executedTypes.length > 0,
+    executedTypes,
+    lastResult: lastRes,
+  };
 }
 
 /**

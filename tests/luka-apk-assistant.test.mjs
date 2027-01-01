@@ -17,6 +17,7 @@ import {
 } from "../src/domain/lukaEnglishCoach.js";
 import { APK_AI_CONFIG } from "../src/services/apkRuntimeConfig.js";
 import {
+  executeLukaActionBatch,
   executeLukaAgentAction,
   formatMistakeCoachReply,
   inspectUserActivityIssue,
@@ -432,7 +433,7 @@ test("APK 8: Popup-Free Background Listening, Auto Strategy Selection, Zero Manu
 test("APK 9: Native Android Bilingual LukaSpeechPlugin (Sinhala + English) & Natural Spoken Sinhala Commands", async () => {
   globalThis.localStorage = createMemoryStorage();
 
-  // 1. Native Android LukaSpeechPlugin exists and is registered in MainActivity before super.onCreate
+  // 1. Native Android LukaSpeechPlugin exists, uses clean 4-stage self-healing cascade (NO unstable cloud extras!), and is registered in MainActivity
   const pluginJava = fs.readFileSync(
     path.join(ROOT, "android/app/src/main/java/com/my2027/witchcat/LukaSpeechPlugin.java"),
     "utf8"
@@ -441,12 +442,17 @@ test("APK 9: Native Android Bilingual LukaSpeechPlugin (Sinhala + English) & Nat
     path.join(ROOT, "android/app/src/main/java/com/my2027/witchcat/MainActivity.java"),
     "utf8"
   );
-  assert.ok(pluginJava.includes("EXTRA_ADDITIONAL_LANGUAGES"));
-  assert.ok(pluginJava.includes("ENABLE_LANGUAGE_DETECTION"));
-  assert.ok(pluginJava.includes("ENABLE_LANGUAGE_SWITCH"));
+  const manifestXml = fs.readFileSync(
+    path.join(ROOT, "android/app/src/main/AndroidManifest.xml"),
+    "utf8"
+  );
+  assert.ok(!pluginJava.includes("ENABLE_LANGUAGE_SWITCH"), "Avoid unstable API-34 cloud switch extra that causes ERROR_NETWORK");
+  assert.ok(pluginJava.includes("EXTRA_PREFER_OFFLINE"));
+  assert.ok(pluginJava.includes("createOnDeviceSpeechRecognizer"));
   assert.ok(pluginJava.includes("lukaPartial"));
   assert.ok(pluginJava.includes("lukaVoiceLevel"));
   assert.ok(mainActJava.includes("registerPlugin(LukaSpeechPlugin.class)"));
+  assert.ok(manifestXml.includes("com.google.android.googlequicksearchbox"));
 
   // 2. listenLukaVoiceCommand prefers LukaSpeech.startBilingual with si-LK primary + en-US fallback & picks best hypothesis!
   let startArgs = null;
@@ -530,4 +536,112 @@ test("APK 9: Native Android Bilingual LukaSpeechPlugin (Sinhala + English) & Nat
   assert.equal(parseLocalVoiceOrTextCommand("පොත කියවන්න වැඩක් දාන්න")?.type, "add_quick_task");
   assert.equal(parseLocalVoiceOrTextCommand("කෙමිස්ට්‍රි වැඩේ ඉවරයි")?.type, "complete_task");
   assert.equal(pickBestTranscriptCandidate(["um", "මට වතුර දාන්න"], parseLocalVoiceOrTextCommand), "මට වතුර දාන්න");
+});
+
+test("APK 10: Full Autonomous App CRUD (Timetable Create/Edit/Delete, Multi-Action Chains & Voice Fallback)", async () => {
+  globalThis.localStorage = createMemoryStorage();
+  const store = new AppStore();
+  store.ui.today = "2027-02-10";
+  store.ui.selectedDate = "2027-02-10";
+
+  // 1. Create a full custom timetable in one turn
+  const rCreate = executeLukaAgentAction(
+    {
+      type: "create_timetable",
+      rows: [
+        { time: "07:00 AM", task: "Morning Walk" },
+        { time: "09:00 AM", task: "Study Physics" },
+        { time: "02:00 PM", task: "English Practice" },
+      ],
+    },
+    store
+  );
+  assert.equal(rCreate.executed, true);
+  assert.equal(store.state.routine.length, 3);
+
+  // 2. Add, edit, and delete timetable rows cleanly!
+  executeLukaAgentAction({ type: "add_timetable_row", time: "06:00 PM", task: "Yoga" }, store);
+  assert.equal(store.state.routine.length, 4);
+  assert.equal(store.state.routine[3].task, "Yoga");
+
+  executeLukaAgentAction(
+    { type: "edit_timetable_row", query: "Study Physics", newTime: "10:00 AM", newTask: "Study Chemistry" },
+    store
+  );
+  assert.equal(store.state.routine[1].time, "10:00 AM");
+  assert.equal(store.state.routine[1].task, "Study Chemistry");
+
+  executeLukaAgentAction({ type: "delete_timetable_row", query: "Yoga" }, store);
+  assert.equal(store.state.routine.length, 3);
+
+  // 3. Edit & delete tasks, habits, goals, transactions, reminders, profile & dates
+  store.addQuickTask("Buy bread", "2027-02-10");
+  executeLukaAgentAction({ type: "edit_quick_task", query: "bread", newText: "Buy milk" }, store);
+  assert.equal(store.state.days["2027-02-10"].quickTasks[0].text, "Buy milk");
+  executeLukaAgentAction({ type: "delete_quick_task", query: "milk" }, store);
+  assert.equal((store.state.days["2027-02-10"]?.quickTasks || []).length, 0);
+
+  store.addTransaction({ type: "expense", amount: 500, desc: "Coffee", date: "2027-02-10" });
+  executeLukaAgentAction({ type: "edit_transaction", query: "Coffee", amount: 650, desc: "Iced Coffee" }, store);
+  assert.equal(store.state.transactions[0].amount, 650);
+  executeLukaAgentAction({ type: "delete_transaction", query: "Iced Coffee" }, store);
+  assert.equal(store.state.transactions.length, 0);
+
+  store.addHabit("Read 10 pages");
+  executeLukaAgentAction({ type: "delete_habit", query: "Read" }, store);
+  assert.equal(store.state.habits.length, 0);
+
+  store.addGoal({ title: "IELTS Band 8" });
+  executeLukaAgentAction({ type: "toggle_goal_complete", query: "IELTS" }, store);
+  assert.equal(store.state.goals[0].completed, true);
+  executeLukaAgentAction({ type: "delete_goal", query: "IELTS" }, store);
+  assert.equal(store.state.goals.length, 0);
+
+  store.addReminder({ text: "Take vitamins", at: "2027-02-10T18:00" });
+  executeLukaAgentAction({ type: "snooze_reminder", query: "vitamins", minutes: 20 }, store);
+  assert.ok(store.state.reminders[0].snoozedUntil > Date.now());
+  executeLukaAgentAction({ type: "delete_reminder", query: "vitamins" }, store);
+  assert.equal(store.state.reminders.length, 0);
+
+  // 4. Multi-action batch execution in ONE turn!
+  const batch = executeLukaActionBatch(
+    [
+      { type: "apply_timetable_template", template: "student" },
+      { type: "set_focus", text: "Ace mock test" },
+      { type: "select_date", date: "tomorrow" },
+      { type: "navigate", page: "Calendar" },
+      { type: "update_profile", name: "Bhagya", waterGoal: 10 },
+    ],
+    store
+  );
+  assert.equal(batch.executed, true);
+  assert.equal(batch.executedTypes.length, 5);
+  assert.ok(store.state.routine.length >= 8);
+  assert.equal(store.ui.selectedDate, "2027-02-11");
+  assert.equal(store.ui.page, "Calendar");
+  assert.equal(store.state.profile.waterGoal, 10);
+
+  // 5. Stage 5 JS Voice Fallback: if LukaSpeech rejects with network error, transparently falls back to SpeechRecognition!
+  const fallbackWin = {
+    Capacitor: {
+      isNativePlatform: () => true,
+      Plugins: {
+        LukaSpeech: {
+          available: async () => ({ available: true }),
+          checkPermissions: async () => ({ microphone: "granted" }),
+          startBilingual: async () => {
+            throw new Error("Phone Google Speech service couldn't connect (err 2)");
+          },
+        },
+        SpeechRecognition: {
+          available: async () => ({ available: true }),
+          checkPermissions: async () => ({ speechRecognition: "granted" }),
+          start: async () => ({ matches: ["open money"] }),
+        },
+      },
+    },
+  };
+  const rescued = await listenLukaVoiceCommand({ win: fallbackWin });
+  assert.equal(rescued.ok, true);
+  assert.equal(rescued.transcript, "open money");
 });

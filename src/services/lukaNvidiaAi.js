@@ -33,6 +33,7 @@ import { todayKey } from "../utils/date.js";
 import { formatLKR } from "../utils/format.js";
 import { APK_AI_CONFIG } from "./apkRuntimeConfig.js";
 import {
+  executeLukaActionBatch,
   executeLukaAgentAction,
   parseLocalVoiceOrTextCommand,
 } from "./lukaAgentActions.js";
@@ -140,15 +141,42 @@ export function buildLukaAiSystemPrompt(state, ui, now = new Date(), userLang = 
       : "unknown";
   const coachAddon = buildEnglishCoachPromptAddon(userText, userLang);
 
+  const routineList = (state.routine || [])
+    .slice(0, 14)
+    .map((r, i) => `[${i}] ${r.time || "Anytime"}: ${r.task}`)
+    .join(" | ") || "empty";
+  const quickList = (sum.quickTasks || [])
+    .slice(0, 10)
+    .map((q) => `${q.done ? "✓" : "○"} ${q.text}`)
+    .join(" | ") || "none";
+  const habitList = (state.habits || [])
+    .slice(0, 10)
+    .map((h) => h.name)
+    .join(", ") || "none";
+  const goalList = (state.goals || [])
+    .slice(0, 8)
+    .map((g) => `"${g.title}" (${g.progress}%${g.completed ? " done" : ""})`)
+    .join(", ") || "none";
+  const recentTxList = (state.transactions || [])
+    .slice(-6)
+    .map((t) => `${t.type === "income" ? "+" : "-"}Rs.${t.amount} ${t.desc}`)
+    .join(" | ") || "none";
+  const activeRemList = (state.reminders || [])
+    .filter((r) => !r.done)
+    .slice(0, 6)
+    .map((r) => `"${r.text}" @${r.at}`)
+    .join(" | ") || "none";
+
   const contextLines = [
-    `User: ${name} | Local time: ${now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} | Date: ${today} | Active page: ${ui?.page || "Home"}`,
-    `Today progress: ${sum.completed}/${sum.total} (${sum.percent}%) | Focus: "${sum.focus || "none"}" | Next timetable block: ${nextRitual ? `${nextRitual.time || "Anytime"} "${nextRitual.task}"` : "all done"}`,
-    `Score & Momentum: Arcane ${arcane.score}/100 | Level ${lvl.level} (${lvl.xp} XP) | 14d Momentum Grade ${intel.momentum.grade} (${intel.momentum.momentumScore}/100, ${intel.momentum.trend})`,
-    `Energy/Burnout Shield: ${intel.burnout.level} risk | Mood today: ${sum.mood || "not logged"} | Water: ${sum.water}/${state?.profile?.waterGoal || 8} glasses`,
-    `Habits: ${intel.habits.strongest ? `best "${intel.habits.strongest.name}" (${intel.habits.strongest.currentStreak}d)` : "none"} | At-risk tonight: ${intel.habits.mostAtRisk ? `"${intel.habits.mostAtRisk.name}" (${intel.habits.mostAtRisk.currentStreak}d)` : "none"}`,
-    `Goals: ${(state.goals || []).filter((g) => !g.completed).slice(0, 3).map((g) => `"${g.title}" (${g.progress}%)`).join(", ") || "none"}`,
-    `Finance (LKR): Balance ${formatLKR(intel.finance.currentBalance)} | Savings ${intel.finance.savingsRate}% | Projected month-end ${formatLKR(intel.finance.projectedMonthBalance)}`,
-    `Top Smart Priority: ${topPriority ? `[${topPriority.tag}] ${topPriority.title}` : "none"} | Weather: ${weather}`,
+    `User: ${name} | Local time: ${now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} | Date: ${today} (Selected: ${ui?.selectedDate || today}) | Active page: ${ui?.page || "Home"}`,
+    `Today progress: ${sum.completed}/${sum.total} (${sum.percent}%) | Focus: "${sum.focus || "none"}" | Mood: ${sum.mood || "not logged"} | Water: ${sum.water}/${state?.profile?.waterGoal || 8}`,
+    `Current Timetable: ${routineList}`,
+    `Today Quick Tasks: ${quickList}`,
+    `Habits: ${habitList} | At-risk tonight: ${intel.habits.mostAtRisk ? `"${intel.habits.mostAtRisk.name}" (${intel.habits.mostAtRisk.currentStreak}d)` : "none"}`,
+    `Goals: ${goalList}`,
+    `Finance (LKR): Balance ${formatLKR(intel.finance.currentBalance)} | Savings ${intel.finance.savingsRate}% | Recent: ${recentTxList}`,
+    `Active Reminders: ${activeRemList}`,
+    `Score & Momentum: Arcane ${arcane.score}/100 | Level ${lvl.level} | 14d Grade ${intel.momentum.grade} | Energy risk: ${intel.burnout.level} | Weather: ${weather}`,
   ];
 
   return [
@@ -166,23 +194,17 @@ export function buildLukaAiSystemPrompt(state, ui, now = new Date(), userLang = 
     `- Detector hint (override if phonetic sound proves otherwise): ${userLang === "si" ? "looks like Sinhala/Singlish" : "looks like English"}.`,
     "- Keep `reply` strictly 1 to 2 short, punchy sentences (max 220 characters). Never write essays or bullet lists.",
     "",
-    "APP CONTROL ACTIONS (RETURN STRICT JSON ONLY):",
-    'Always respond with valid JSON matching: {"replyLang":"en|si","reply":"<1-2 short sentences>","emotion":"giggle|comfort|friendly|purring|bothering","action":{"type":"none"},"englishTip":null}',
-    "If the user wants to DO something in the app, set `action` to one of:",
-    '- {"type":"add_quick_task","text":"..."}',
-    '- {"type":"complete_task","query":"..."}',
-    '- {"type":"add_water","delta":1} or {"type":"set_water","count":5}',
-    '- {"type":"set_focus","text":"..."}',
-    '- {"type":"set_mood","mood":"Happy 😊|Amazing 😍|Okay 😐|Tired 😴|Stressed 😤|Sad 😔"}',
-    '- {"type":"add_habit","name":"..."} or {"type":"toggle_habit","query":"..."}',
-    '- {"type":"add_goal","title":"...","deadline":"YYYY-MM-DD"}',
-    '- {"type":"update_goal","query":"...","progress":50}',
-    '- {"type":"add_transaction","txType":"expense|income","amount":500,"desc":"...","category":"Food & Drink|Study & Books|Transport|Bills & Rent|Shopping|Health|Income|Other"}',
-    '- {"type":"add_reminder","text":"...","inMinutes":30}',
-    '- {"type":"add_journal","text":"..."}',
-    '- {"type":"add_timetable_row","time":"08:00 AM","task":"..."}',
-    '- {"type":"bring_carryover"} | {"type":"refresh_weather"} | {"type":"undo"} | {"type":"sleep_luka"}',
-    '- {"type":"navigate","page":"Home|Calendar|Progress|Habits|Goals|Journal|Mood|Money|Reminders|Profile"}',
+    "FULL APP AUTOMATION ACTIONS (RETURN STRICT JSON ONLY):",
+    'Respond with valid JSON: {"replyLang":"en|si","reply":"<1-2 short sentences>","emotion":"giggle|comfort|friendly|purring|bothering","actions":[...],"englishTip":null}',
+    "You have FULL autonomous control to do ANYTHING the user asks (even chaining multiple actions in `actions: [...]`, or `actions: []` for pure chat):",
+    '- Timetable: {"type":"create_timetable","rows":[{"time":"07:00 AM","task":"..."},...]} | {"type":"apply_timetable_template","template":"student|university|office|al_original"} | {"type":"add_timetable_row","time":"08:00 AM","task":"..."} | {"type":"edit_timetable_row","query":"...","index":0,"newTime":"09:00 AM","newTask":"..."} | {"type":"delete_timetable_row","query":"...","index":0} | {"type":"clear_timetable"} | {"type":"open_timetable_editor"}',
+    '- Tasks: {"type":"add_quick_task","text":"..."} | {"type":"complete_task","query":"..."} | {"type":"edit_quick_task","query":"...","newText":"..."} | {"type":"delete_quick_task","query":"..."} | {"type":"reset_day_progress"} | {"type":"bring_carryover"}',
+    '- Navigation & Dates: {"type":"navigate","page":"Home|Calendar|Progress|Habits|Goals|Journal|Mood|Money|Reminders|Profile"} | {"type":"go_back"} | {"type":"select_date","date":"today|tomorrow|yesterday|YYYY-MM-DD"} | {"type":"shift_calendar","delta":1|-1}',
+    '- Habits: {"type":"add_habit","name":"..."} | {"type":"toggle_habit","query":"..."} | {"type":"delete_habit","query":"..."}',
+    '- Goals: {"type":"add_goal","title":"...","deadline":"YYYY-MM-DD"} | {"type":"update_goal","query":"...","progress":50} | {"type":"toggle_goal_complete","query":"..."} | {"type":"delete_goal","query":"..."}',
+    '- Money (LKR): {"type":"add_transaction","txType":"expense|income","amount":500,"desc":"...","category":"Food & Drink|Study & Books|Transport|Bills & Rent|Shopping|Health|Income|Other"} | {"type":"edit_transaction","query":"...","amount":600,"desc":"..."} | {"type":"delete_transaction","query":"..."} | {"type":"set_finance_filter","month":"all|YYYY-MM"}',
+    '- Reminders: {"type":"add_reminder","text":"...","inMinutes":30} | {"type":"edit_reminder","query":"...","text":"...","inMinutes":60} | {"type":"complete_reminder","query":"..."} | {"type":"snooze_reminder","query":"...","minutes":15} | {"type":"delete_reminder","query":"..."} | {"type":"clear_completed_reminders"}',
+    '- Daily & Profile: {"type":"add_water","delta":1} | {"type":"set_water","count":5} | {"type":"set_focus","text":"..."} | {"type":"set_mood","mood":"Happy 😊|Amazing 😍|Okay 😐|Tired 😴|Stressed 😤|Sad 😔"} | {"type":"add_journal","text":"..."} | {"type":"update_profile","name":"...","waterGoal":8,"mobileDensity":"compact|cozy|large","ambientMotion":true} | {"type":"set_cat_pose","pose":"perched|stargazing|curled"} | {"type":"refresh_weather"} | {"type":"undo"} | {"type":"sleep_luka"}',
     coachAddon,
     "",
     "LIVE USER CONTEXT:",
@@ -221,11 +243,17 @@ export function parseLukaAiJsonResponse(rawContent) {
             : /[\u0D80-\u0DFF]/.test(cleanReply)
               ? "si"
               : "en";
+        const actionsList = Array.isArray(obj.actions)
+          ? obj.actions.filter((a) => a && typeof a === "object" && a.type && a.type !== "none")
+          : obj.action && typeof obj.action === "object" && obj.action.type && obj.action.type !== "none"
+            ? [obj.action]
+            : [];
         return {
           reply: cleanReply,
           replyLang: inferredLang,
           emotion: obj.emotion || "giggle",
-          action: obj.action && typeof obj.action === "object" ? obj.action : { type: "none" },
+          action: actionsList[0] || { type: "none" },
+          actions: actionsList,
           englishTip,
         };
       }
@@ -252,6 +280,7 @@ export function parseLukaAiJsonResponse(rawContent) {
     replyLang: /[\u0D80-\u0DFF]/.test(fallbackReply) ? "si" : "en",
     emotion: "giggle",
     action: { type: "none" },
+    actions: [],
     englishTip: null,
   };
 }
@@ -290,7 +319,7 @@ async function callNvidiaApi({
     messages,
     temperature: 0.72,
     top_p: 0.9,
-    max_tokens: 300,
+    max_tokens: 520,
     stream: false,
   };
   const headers = {
@@ -449,14 +478,21 @@ export async function askLukaSmart(question, state, ui, opts = {}) {
       const parsed = parseLukaAiJsonResponse(raw);
       if (!parsed || !parsed.reply) continue;
 
-      // Execute AI-decided app action (or fallback local command if AI returned action: none on explicit command!)
-      let actionToRun = parsed.action && parsed.action.type && parsed.action.type !== "none"
-        ? parsed.action
-        : localCmd;
+      // Execute ALL AI-decided app actions in sequence (or fallback local command if AI returned empty actions!)
+      const actionsToRun =
+        parsed.actions && parsed.actions.length > 0
+          ? parsed.actions
+          : localCmd
+            ? [localCmd]
+            : [];
       let actionExecuted = null;
-      if (actionToRun && store) {
-        const exec = executeLukaAgentAction(actionToRun, store, spiritCtrl);
-        if (exec.executed) actionExecuted = actionToRun.type;
+      let actionsExecuted = [];
+      if (actionsToRun.length > 0 && store) {
+        const batch = executeLukaActionBatch(actionsToRun, store, spiritCtrl);
+        if (batch.executed) {
+          actionsExecuted = batch.executedTypes;
+          actionExecuted = batch.executedTypes[0];
+        }
       }
 
       // Attach deterministic broken-English glow-up if AI omitted englishTip while Coach is ON
@@ -480,6 +516,7 @@ export async function askLukaSmart(question, state, ui, opts = {}) {
         emotion: parsed.emotion || "giggle",
         decision: actionExecuted ? null : localBrain.decision || decideNextAction(state, ui),
         actionExecuted,
+        actionsExecuted,
         englishTip,
         lang: resolvedLang,
         langStyle: langProfile.style,
