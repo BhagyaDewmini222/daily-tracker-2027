@@ -8,5 +8,13 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(LukaSpeechPlugin.class);
         super.onCreate(savedInstanceState);
+        // Allow async AI voice playback without WebView user-gesture expiry!
+        try {
+            if (getBridge() != null && getBridge().getWebView() != null) {
+                getBridge().getWebView().getSettings().setMediaPlaybackRequiresUserGesture(false);
+            }
+        } catch (Exception ignored) {
+            // ignore
+        }
     }
 }

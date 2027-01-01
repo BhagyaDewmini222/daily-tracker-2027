@@ -1738,19 +1738,7 @@ export class BlackCatSpirit {
 
   reactToStoreChange() {
     if (this.beastMode) {
-      // Reactive Mini-Figure Typing Motion: Luka perks up, tilts & taps paws whenever user types anywhere!
-    document.addEventListener("input", (e) => {
-      const tag = e.target?.tagName;
-      if (tag !== "INPUT" && tag !== "TEXTAREA") return;
-      if (this.beastMode || this.isSleeping()) return;
-      this.dockEl?.classList.add("luka-state-typing");
-      clearTimeout(this.typingAnimTimer);
-      this.typingAnimTimer = setTimeout(() => {
-        this.dockEl?.classList.remove("luka-state-typing");
-      }, 1150);
-    });
-
-    this.captureSnapshot();
+      this.captureSnapshot();
       return;
     }
     const s = this.store.state;

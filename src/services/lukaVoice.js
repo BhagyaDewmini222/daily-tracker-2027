@@ -128,12 +128,16 @@ export function detectUserLanguage(text) {
 }
 
 /**
- * Strips emojis and decorative symbols so Android TTS speaks cleanly without reading symbol names.
+ * Strips emojis, markdown symbols, variation selectors, and any stray UTF-16 surrogates
+ * so Android JNI & TextToSpeech receive 100% valid, clean spoken text (NEVER leaving lone surrogates!).
  */
 export function sanitizeForCatSpeech(text) {
   return String(text || "")
-    .replace(/[*_`~#✦🐾💜✨🔥😼😾😈💧⚡🌙☀️🎯💸🐟🎤🔔👑💖💤↻→]/g, " ")
-    .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, " ")
+    .replace(/\p{Extended_Pictographic}/gu, " ")
+    .replace(/[\u{1F000}-\u{1FFFF}\u{2600}-\u{27BF}\uFE0E\uFE0F\u200D]/gu, " ")
+    .replace(/[\uD800-\uDFFF]/g, " ")
+    .replace(/[*_`~#✦↻→•]+/g, " ")
+    .replace(/[—–]+/g, ", ")
     .replace(/\s+/g, " ")
     .trim();
 }

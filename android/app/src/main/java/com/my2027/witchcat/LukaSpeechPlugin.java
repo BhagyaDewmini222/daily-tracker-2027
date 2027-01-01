@@ -334,12 +334,26 @@ public class LukaSpeechPlugin extends Plugin {
         return def;
     }
 
+    private String stripBrokenSurrogates(String raw) {
+        if (raw == null || raw.isEmpty()) return "";
+        StringBuilder sb = new StringBuilder(raw.length());
+        for (int i = 0; i < raw.length(); i++) {
+            char ch = raw.charAt(i);
+            if (Character.isSurrogate(ch)) {
+                sb.append(' ');
+            } else {
+                sb.append(ch);
+            }
+        }
+        return sb.toString().replaceAll("\\s+", " ").trim();
+    }
+
     /**
      * Direct Native Android Boy-Chipmunk ("Alvin") Speaker TTS (`USAGE_MEDIA` + AudioFocus + Male Voice Pitch-Shift).
      */
     @PluginMethod
     public void speakChipmunk(PluginCall call) {
-        final String text = call.getString("text", "").trim();
+        final String text = stripBrokenSurrogates(call.getString("text", ""));
         final String lang = call.getString("lang", "en-US");
         final float pitch = Math.max(0.5f, Math.min(2.0f, call.getFloat("pitch", 1.74f)));
         final float rate = Math.max(0.4f, Math.min(2.0f, call.getFloat("rate", 0.88f)));

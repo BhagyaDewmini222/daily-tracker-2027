@@ -86,8 +86,11 @@ test("APK 2: Bilingual Language Detection (English, Sinhala Script & Singlish) +
   assert.equal(detectUserLanguage("kohomada luka mata wathura ekak danna"), "si");
   assert.equal(detectUserLanguage("mata ada harima mahansi"), "si");
 
-  // Emoji sanitizer keeps spoken text clean
+  // Emoji sanitizer keeps spoken text 100% clean with ZERO broken UTF-16 lone surrogates!
   assert.equal(sanitizeForCatSpeech("Meow! 🐾✨ Great job!! 💜"), "Meow! Great job!!");
+  const aiEmojiSample = sanitizeForCatSpeech("Doing awesome! 😄🐱☕🎉 Ready to crush today? 😊🥺😺");
+  assert.equal(aiEmojiSample, "Doing awesome! Ready to crush today?");
+  assert.equal(/[\uD800-\uDFFF]/.test(aiEmojiSample), false, "Must NEVER leave lone UTF-16 surrogates that crash Android TTS!");
 
   // TTS is strictly APK-only (returns false on web!)
   assert.equal(await speakLukaCatVoice("Hello!", { win: null }), false);
