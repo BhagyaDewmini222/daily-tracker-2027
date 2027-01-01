@@ -1,12 +1,16 @@
 /**
- * Luka's APK-Only NVIDIA NIM AI Brain (`https://integrate.api.nvidia.com/v1/chat/completions`).
+ * Luka's APK-Only Super-Intelligent Bilingual (English + Sinhala) NVIDIA NIM Agent Brain.
  * - Strictly active ONLY inside the standalone Android APK (`isNativeAndroidApk() === true`).
- *   Completely inactive on the public website!
- * - Uses Capacitor's native `CapacitorHttp.post` (zero WebView CORS issues on Android!)
- *   with automatic fallback to `meta/llama-3.1-8b-instruct` and instant offline fallback
- *   to Luka's fast local brain (`askLukaBrain`).
- * - Keeps 8-turn conversation memory and feeds Luka your real live timetable, Momentum Grade,
- *   Burnout Shield, habits, goals, LKR balance & forecast, hydration, mood, and weather.
+ *   Zero AI calls or keys on the public web site!
+ * - Uses verified LIVE flagship NVIDIA NIM models:
+ *   - Primary: `qwen/qwen4-35b-a3b` (blazing fast agentic MoE + structured JSON actions + multilingual)
+ *   - Sinhala-Boosted / #2: `google/gemma-3-12b-it` (natural fluent Sinhala `සිංහල` + warm empathy)
+ *   - Fallback #3: `nvidia/nemotron-3.5-lightning-30b-a3b` (NVIDIA fast flagship MoE)
+ * - Structured JSON Agentic Output: Luka can EXECUTE ANY app task (add/complete tasks, water,
+ *   reminders, LKR expenses/income, habits, goals, journal, mood, timetable, navigation, weather, undo)
+ *   directly from natural English, Sinhala, or Singlish voice/text commands!
+ * - Clever-Fool Emotional Persona: acts silly, playful, teasing & bothering like a real witch-cat
+ *   while secretly thinking 3 steps ahead and supporting the user emotionally.
  */
 
 import {
@@ -20,14 +24,43 @@ import { askLukaBrain } from "../domain/minaBrain.js";
 import { todayKey } from "../utils/date.js";
 import { formatLKR } from "../utils/format.js";
 import { APK_AI_CONFIG } from "./apkRuntimeConfig.js";
+import {
+  executeLukaAgentAction,
+  parseLocalVoiceOrTextCommand,
+} from "./lukaAgentActions.js";
+import { detectUserLanguage } from "./lukaVoice.js";
 import { isNativeAndroidApk } from "./nativeAndroid.js";
 
 export const NVIDIA_CHAT_URL = "https://integrate.api.nvidia.com/v1/chat/completions";
 const LOCAL_KEY_STORAGE = "my2027_apk_nvidia_key_v1";
 const AI_ENABLED_STORAGE = "my2027_apk_nvidia_enabled_v1";
+const LANG_PREF_STORAGE = "my2027_apk_luka_last_lang_v1";
 
 const conversationHistory = [];
 let lastIdleAiCallAt = 0;
+
+export function getLastUserLanguage() {
+  try {
+    if (typeof localStorage !== "undefined") {
+      return localStorage.getItem(LANG_PREF_STORAGE) === "si" ? "si" : "en";
+    }
+  } catch {
+    // ignore
+  }
+  return "en";
+}
+
+export function setLastUserLanguage(lang) {
+  const clean = lang === "si" ? "si" : "en";
+  try {
+    if (typeof localStorage !== "undefined") {
+      localStorage.setItem(LANG_PREF_STORAGE, clean);
+    }
+  } catch {
+    // ignore
+  }
+  return clean;
+}
 
 export function getSavedApkNvidiaKey() {
   try {
@@ -36,7 +69,7 @@ export function getSavedApkNvidiaKey() {
       if (k) return k;
     }
   } catch {
-    // ignore storage errors
+    // ignore
   }
   return String(APK_AI_CONFIG?.nvidiaApiKey || "").trim();
 }
@@ -84,7 +117,7 @@ export function isLukaNvidiaAiReady(win = typeof window !== "undefined" ? window
   return key.startsWith("nvapi-") && key.length > 20;
 }
 
-export function buildLukaAiSystemPrompt(state, ui, now = new Date()) {
+export function buildLukaAiSystemPrompt(state, ui, now = new Date(), userLang = "en") {
   const today = ui?.today || todayKey(now);
   const sum = getDaySummary(state, today, today);
   const arcane = computeArcaneScore(state, today, today);
@@ -93,9 +126,10 @@ export function buildLukaAiSystemPrompt(state, ui, now = new Date()) {
   const name = state?.profile?.name || "Queen";
   const nextRitual = sum.routineTasks.find((t) => !t.done);
   const topPriority = intel.priorityQueue[0];
-  const weather = ui?.weather?.status === "ready" && ui.weather.data
-    ? `${ui.weather.data.tempC}°C ${ui.weather.data.description}${ui.weather.data.city ? ` in ${ui.weather.data.city}` : ""}`
-    : "unknown";
+  const weather =
+    ui?.weather?.status === "ready" && ui.weather.data
+      ? `${ui.weather.data.tempC}°C ${ui.weather.data.description}${ui.weather.data.city ? ` in ${ui.weather.data.city}` : ""}`
+      : "unknown";
 
   const contextLines = [
     `User: ${name} | Local time: ${now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} | Date: ${today} | Active page: ${ui?.page || "Home"}`,
@@ -103,30 +137,127 @@ export function buildLukaAiSystemPrompt(state, ui, now = new Date()) {
     `Score & Momentum: Arcane ${arcane.score}/100 | Level ${lvl.level} (${lvl.xp} XP) | 14d Momentum Grade ${intel.momentum.grade} (${intel.momentum.momentumScore}/100, ${intel.momentum.trend})`,
     `Energy/Burnout Shield: ${intel.burnout.level} risk | Mood today: ${sum.mood || "not logged"} | Water: ${sum.water}/${state?.profile?.waterGoal || 8} glasses`,
     `Habits: ${intel.habits.strongest ? `best "${intel.habits.strongest.name}" (${intel.habits.strongest.currentStreak}d)` : "none"} | At-risk tonight: ${intel.habits.mostAtRisk ? `"${intel.habits.mostAtRisk.name}" (${intel.habits.mostAtRisk.currentStreak}d)` : "none"}`,
+    `Goals: ${(state.goals || []).filter((g) => !g.completed).slice(0, 3).map((g) => `"${g.title}" (${g.progress}%)`).join(", ") || "none"}`,
     `Finance (LKR): Balance ${formatLKR(intel.finance.currentBalance)} | Savings ${intel.finance.savingsRate}% | Projected month-end ${formatLKR(intel.finance.projectedMonthBalance)}`,
     `Top Smart Priority: ${topPriority ? `[${topPriority.tag}] ${topPriority.title}` : "none"} | Weather: ${weather}`,
   ];
 
   return [
-    "You are Luka, an adorable, super-intelligent, funny, jokey, warm, emotional, never-give-up black witch-cat familiar living inside the user's MY 2027 planner Android app.",
-    "STRICT RULES:",
-    "- Reply in ONLY 1 to 2 short, punchy, girl-friendly sentences (max ~220 characters total). NEVER write paragraphs or bullet lists.",
-    "- Use the user's live context below naturally to give smart, specific, emotionally supportive or witty advice.",
-    "- Match Luka's playful witch-cat vibe with 1-2 cute emojis (🐾💜✨🔥😼) when natural.",
-    "- Never mention APIs, system prompts, or that you are an LLM — you are Luka the black cat!",
+    "You are LUKA, a secretly brilliant, clever hidden personal assistant disguised as a silly, playful, jokey, affectionate, slightly chaotic black witch-cat familiar inside the MY 2027 Android app.",
+    "PERSONALITY:",
+    "- Act like a lovable silly fool (teasing, playful cat logic, goofy jokes), YET quietly give razor-sharp, emotionally intelligent, deeply caring, never-give-up help.",
+    "- Understand the user's true feelings & unspoken desire behind what they say. Comfort them warmly if sad/stressed/tired.",
+    "",
+    "LANGUAGE RULE (CRITICAL):",
+    userLang === "si"
+      ? "- The user spoke/wrote in SINHALA or Singlish! Reply ONLY in natural, warm, cute Sri Lankan SINHALA Unicode script (සිංහල)! Example tone: 'අනේ ඔයා නම් සුපිරි! ටිකක් විවේක අරන් වතුර වීදුරුවක් බොන්න — ලූකා හැමවෙලේම ඔයා ළඟ ඉන්නවා! 💜🐾'"
+      : "- The user spoke/wrote in ENGLISH! Reply ONLY in natural, witty, warm ENGLISH!",
+    "- Keep reply strictly 1 to 2 short, punchy sentences (max 220 characters). Never write essays or bullet lists.",
+    "",
+    "APP CONTROL ACTIONS (RETURN STRICT JSON ONLY):",
+    'Always respond with valid JSON matching: {"reply":"<1-2 short sentences>","emotion":"giggle|comfort|friendly|purring|bothering","action":{"type":"none"}}',
+    "If the user wants to DO something in the app, set `action` to one of:",
+    '- {"type":"add_quick_task","text":"..."}',
+    '- {"type":"complete_task","query":"..."}',
+    '- {"type":"add_water","delta":1} or {"type":"set_water","count":5}',
+    '- {"type":"set_focus","text":"..."}',
+    '- {"type":"set_mood","mood":"Happy 😊|Amazing 😍|Okay 😐|Tired 😴|Stressed 😤|Sad 😔"}',
+    '- {"type":"add_habit","name":"..."} or {"type":"toggle_habit","query":"..."}',
+    '- {"type":"add_goal","title":"...","deadline":"YYYY-MM-DD"}',
+    '- {"type":"update_goal","query":"...","progress":50}',
+    '- {"type":"add_transaction","txType":"expense|income","amount":500,"desc":"...","category":"Food & Drink|Study & Books|Transport|Bills & Rent|Shopping|Health|Income|Other"}',
+    '- {"type":"add_reminder","text":"...","inMinutes":30}',
+    '- {"type":"add_journal","text":"..."}',
+    '- {"type":"add_timetable_row","time":"08:00 AM","task":"..."}',
+    '- {"type":"bring_carryover"} | {"type":"refresh_weather"} | {"type":"undo"} | {"type":"sleep_luka"}',
+    '- {"type":"navigate","page":"Home|Calendar|Progress|Habits|Goals|Journal|Mood|Money|Reminders|Profile"}',
     "",
     "LIVE USER CONTEXT:",
     ...contextLines,
   ].join("\n");
 }
 
-async function callNvidiaApi({ apiKey, model, messages, timeoutMs = 11000, win = typeof window !== "undefined" ? window : null, fetchFn = typeof fetch !== "undefined" ? fetch : null }) {
+/**
+ * Safely parses Luka's structured JSON response (even if wrapped in markdown ```json fences or extra text).
+ */
+export function parseLukaAiJsonResponse(rawContent) {
+  const s = String(rawContent || "").trim();
+  if (!s) return null;
+
+  // Strip optional <think>...</think> reasoning blocks if a reasoning model emits them
+  const stripped = s.replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
+  const fenced = stripped.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  const candidate = fenced ? fenced[1].trim() : stripped;
+
+  const tryParse = (str) => {
+    try {
+      const obj = JSON.parse(str);
+      if (obj && typeof obj.reply === "string") {
+        return {
+          reply: obj.reply.replace(/\s+/g, " ").trim().slice(0, 260),
+          emotion: obj.emotion || "giggle",
+          action: obj.action && typeof obj.action === "object" ? obj.action : { type: "none" },
+        };
+      }
+    } catch {
+      return null;
+    }
+    return null;
+  };
+
+  const direct = tryParse(candidate);
+  if (direct) return direct;
+
+  const braceStart = candidate.indexOf("{");
+  const braceEnd = candidate.lastIndexOf("}");
+  if (braceStart >= 0 && braceEnd > braceStart) {
+    const sliced = tryParse(candidate.slice(braceStart, braceEnd + 1));
+    if (sliced) return sliced;
+  }
+
+  // Fallback: plain natural text reply
+  return {
+    reply: stripped.replace(/\s+/g, " ").replace(/^["']|["']$/g, "").trim().slice(0, 260),
+    emotion: "giggle",
+    action: { type: "none" },
+  };
+}
+
+function buildOfflineSinhalaReply(q, state, ui, now) {
+  const low = String(q || "").toLowerCase();
+  const today = ui?.today || todayKey(now);
+  const sum = getDaySummary(state, today, today);
+  const intel = computeFullIntelligenceSnapshot(state, ui, now);
+
+  if (/(දුක|මහන්සි|පීඩන|අඬ|බැහැ|duka|mahansi|stress|tired|sad|give up)/.test(low)) {
+    return "අනේ බය වෙන්න එපා, ටිකක් හුස්ම අරන් විවේක ගන්න — අමාරු දවස් ගෙවිලා යනවා, ලූකා හැමවෙලේම ඔයා ළඟ ඉන්නවා! 💜🐾";
+  }
+  if (/(සල්ලි|මුදල්|වියදම්|salli|viyadam|money|budget)/.test(low)) {
+    return `මේ මාසේ ඉතිරිය ${formatLKR(intel.finance.currentBalance)} (ඉතිරි කිරීම ${intel.finance.savingsRate}%)! ඥානවන්ත විදිහට වියදම් බලන එක නියමයි! 💸✨`;
+  }
+  if (/(වතුර|wathura|water)/.test(low)) {
+    return `අද වතුර වීදුරු ${sum.water}/${state?.profile?.waterGoal || 8} බීලා තියෙන්නේ — දැන්ම තව වීදුරුවක් බොන්න! 💧🐾`;
+  }
+  if (/(කොහොමද|හලෝ|හායි|ආයුබෝවන්|kohomada|hi|hello)/.test(low)) {
+    return `මියාව්! ලූකා නම් හොඳින් — ඔයා අද වැඩ ${sum.percent}% ඉවර කරලා තියෙන්නේ, සුපිරි! 🐾💜`;
+  }
+  return `ලූකා ඔයාගේ කතාව ඇහුවා! අද ප්‍රගතිය ${sum.percent}% — පොඩි පියවරක් ඉස්සරහට තියමු, අතහරින්න එපා! ✨🐾`;
+}
+
+async function callNvidiaApi({
+  apiKey,
+  model,
+  messages,
+  timeoutMs = 12000,
+  win = typeof window !== "undefined" ? window : null,
+  fetchFn = typeof fetch !== "undefined" ? fetch : null,
+}) {
   const body = {
     model,
     messages,
     temperature: 0.72,
     top_p: 0.9,
-    max_tokens: 120,
+    max_tokens: 220,
     stream: false,
   };
   const headers = {
@@ -135,7 +266,6 @@ async function callNvidiaApi({ apiKey, model, messages, timeoutMs = 11000, win =
     Accept: "application/json",
   };
 
-  // Prefer Capacitor's native Android HTTP plugin (completely bypasses WebView CORS!)
   const CapHttp = win?.Capacitor?.Plugins?.CapacitorHttp;
   if (CapHttp && typeof CapHttp.post === "function") {
     const res = await CapHttp.post({
@@ -154,7 +284,6 @@ async function callNvidiaApi({ apiKey, model, messages, timeoutMs = 11000, win =
     return text;
   }
 
-  // Fallback to standard fetch (for tests or non-plugin runtimes)
   if (!fetchFn) throw new Error("No HTTP client available");
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -175,76 +304,126 @@ async function callNvidiaApi({ apiKey, model, messages, timeoutMs = 11000, win =
   }
 }
 
-function cleanShortReply(raw) {
-  return String(raw || "")
-    .replace(/\s+/g, " ")
-    .replace(/^["']|["']$/g, "")
-    .trim()
-    .slice(0, 260);
-}
-
 /**
- * Unified async smart responder for Luka:
- * - Inside Android APK (with NVIDIA key & online) -> NVIDIA Llama 3.3 70B (with 8B fallback) + 8-turn memory!
- * - On Web site OR offline OR API error -> Instant local brain (`askLukaBrain`) with ZERO failures!
+ * Unified Hidden-Assistant Smart Agent for Luka:
+ * - Detects English vs Sinhala/Singlish automatically.
+ * - Executes direct app commands (via NVIDIA AI JSON actions OR deterministic local parser!).
+ * - Uses verified flagship NVIDIA NIM models (`qwen/qwen4-35b-a3b`, `google/gemma-3-12b-it`,
+ *   `nvidia/nemotron-3.5-lightning-30b-a3b`) ONLY inside Android APK.
+ * - Falls back seamlessly offline with full bilingual English + Sinhala support!
  */
 export async function askLukaSmart(question, state, ui, opts = {}) {
   const win = opts.win ?? (typeof window !== "undefined" ? window : null);
   const now = opts.now ?? new Date();
-  const local = askLukaBrain(question, state, ui, now);
+  const store = opts.store || null;
+  const spiritCtrl = opts.spiritCtrl || null;
+  const qText = String(question || "").trim();
+  const lang = detectUserLanguage(qText);
+  setLastUserLanguage(lang);
+
+  // Check if user issued a direct deterministic app command first (instant fallback ready!)
+  const localCmd = parseLocalVoiceOrTextCommand(qText);
+  const localBrain = askLukaBrain(qText, state, ui, now);
+
+  const runOfflineOrLocal = () => {
+    if (localCmd && store) {
+      const exec = executeLukaAgentAction(localCmd, store, spiritCtrl);
+      if (exec.executed) {
+        return {
+          reply: lang === "si" ? exec.summarySi : exec.summaryEn,
+          emotion: exec.emotion || "giggle",
+          decision: null,
+          actionExecuted: localCmd.type,
+          lang,
+          poweredBy: "local",
+        };
+      }
+    }
+    return {
+      reply: lang === "si" ? buildOfflineSinhalaReply(qText, state, ui, now) : localBrain.reply,
+      emotion: "giggle",
+      decision: localBrain.decision,
+      actionExecuted: null,
+      lang,
+      poweredBy: "local",
+    };
+  };
 
   if (!isLukaNvidiaAiReady(win)) {
-    return { ...local, poweredBy: "local" };
+    return runOfflineOrLocal();
   }
   if (typeof navigator !== "undefined" && navigator.onLine === false) {
-    return { ...local, poweredBy: "local" };
+    return runOfflineOrLocal();
   }
 
   const apiKey = getSavedApkNvidiaKey();
-  const qText = String(question || "").trim() || "Give me a quick smart tip or pep talk based on my day!";
-  const systemPrompt = buildLukaAiSystemPrompt(state, ui, now);
+  const promptInput = qText || (lang === "si" ? "මට අදට පොඩි උපදෙසක් දෙන්න!" : "Give me a quick smart tip or silly pep talk for today!");
+  const systemPrompt = buildLukaAiSystemPrompt(state, ui, now, lang);
   const messages = [
     { role: "system", content: systemPrompt },
-    ...conversationHistory.slice(-8),
-    { role: "user", content: qText },
+    ...conversationHistory.slice(-10),
+    { role: "user", content: promptInput },
   ];
 
-  const models = [
-    APK_AI_CONFIG.model || "meta/llama-3.3-70b-instruct",
-    APK_AI_CONFIG.fallbackModel || "meta/llama-3.1-8b-instruct",
-  ];
+  // Prioritize Gemma 3 for natural Sinhala fluency, and Qwen 4 35B-A3B for English/Agentic commands!
+  const models =
+    lang === "si"
+      ? [
+          APK_AI_CONFIG.sinhalaModel || "google/gemma-3-12b-it",
+          APK_AI_CONFIG.model || "qwen/qwen4-35b-a3b",
+          APK_AI_CONFIG.fallbackModel || "nvidia/nemotron-3.5-lightning-30b-a3b",
+        ]
+      : [
+          APK_AI_CONFIG.model || "qwen/qwen4-35b-a3b",
+          APK_AI_CONFIG.sinhalaModel || "google/gemma-3-12b-it",
+          APK_AI_CONFIG.fallbackModel || "nvidia/nemotron-3.5-lightning-30b-a3b",
+        ];
 
   for (const model of models) {
     try {
-      const replyRaw = await callNvidiaApi({
+      const raw = await callNvidiaApi({
         apiKey,
         model,
         messages,
         win,
         fetchFn: opts.fetchFn,
       });
-      const reply = cleanShortReply(replyRaw);
-      conversationHistory.push({ role: "user", content: qText });
-      conversationHistory.push({ role: "assistant", content: reply });
-      while (conversationHistory.length > 10) conversationHistory.shift();
+      const parsed = parseLukaAiJsonResponse(raw);
+      if (!parsed || !parsed.reply) continue;
+
+      // Execute AI-decided app action (or fallback local command if AI returned action: none on explicit command!)
+      let actionToRun = parsed.action && parsed.action.type && parsed.action.type !== "none"
+        ? parsed.action
+        : localCmd;
+      let actionExecuted = null;
+      if (actionToRun && store) {
+        const exec = executeLukaAgentAction(actionToRun, store, spiritCtrl);
+        if (exec.executed) actionExecuted = actionToRun.type;
+      }
+
+      conversationHistory.push({ role: "user", content: promptInput });
+      conversationHistory.push({ role: "assistant", content: parsed.reply });
+      while (conversationHistory.length > 12) conversationHistory.shift();
 
       return {
-        reply,
-        decision: local.decision || decideNextAction(state, ui),
+        reply: parsed.reply,
+        emotion: parsed.emotion || "giggle",
+        decision: actionExecuted ? null : localBrain.decision || decideNextAction(state, ui),
+        actionExecuted,
+        lang,
         poweredBy: "nvidia-ai",
         model,
       };
     } catch {
-      // Try next fallback model, then local brain
+      // Try next flagship model in cascade
     }
   }
 
-  return { ...local, poweredBy: "local" };
+  return runOfflineOrLocal();
 }
 
 /**
- * Generates an occasional fresh NVIDIA AI autonomous thought (rate-limited to >= 45s cooldown)
- * exclusively inside the Android APK so Luka feels genuinely alive without burning quota!
+ * Occasional fresh spontaneous AI thought inside Android APK (45s cooldown, matches user's language!).
  */
 export async function generateLukaAiIdleThought(state, ui, opts = {}) {
   const win = opts.win ?? (typeof window !== "undefined" ? window : null);
@@ -255,32 +434,36 @@ export async function generateLukaAiIdleThought(state, ui, opts = {}) {
   if (!opts.force && nowMs - lastIdleAiCallAt < 45000) return null;
   lastIdleAiCallAt = nowMs;
 
-  const systemPrompt = buildLukaAiSystemPrompt(state, ui, new Date(nowMs));
+  const lang = getLastUserLanguage();
+  const systemPrompt = buildLukaAiSystemPrompt(state, ui, new Date(nowMs), lang);
   const messages = [
     { role: "system", content: systemPrompt },
     {
       role: "user",
       content:
-        "The user has been quiet for a few seconds. Say ONE super short, funny, smart, or encouraging 1-sentence spontaneous comment reacting to their current day or page!",
+        lang === "si"
+          ? "පරිශීලකයා ටික වෙලාවක් නිශ්ශබ්දව ඉන්නවා. දැන් දවස ගැන හුරතල්, විහිළු හෝ දිරිමත් කරන කෙටි වාක්‍ය 1ක් JSON ආකාරයෙන් කියන්න."
+          : "User has been quiet for a few seconds. Say ONE super short, silly-yet-clever spontaneous 1-sentence comment reacting to their day in the JSON format.",
     },
   ];
 
   try {
     const raw = await callNvidiaApi({
       apiKey: getSavedApkNvidiaKey(),
-      model: APK_AI_CONFIG.fallbackModel || "meta/llama-3.1-8b-instruct",
+      model: lang === "si" ? APK_AI_CONFIG.sinhalaModel || "google/gemma-3-12b-it" : APK_AI_CONFIG.model || "qwen/qwen4-35b-a3b",
       messages,
-      timeoutMs: 8000,
+      timeoutMs: 8500,
       win,
       fetchFn: opts.fetchFn,
     });
-    const text = cleanShortReply(raw);
-    if (!text) return null;
+    const parsed = parseLukaAiJsonResponse(raw);
+    if (!parsed?.reply) return null;
     return {
       id: `ai_idle_${nowMs}`,
-      emotion: "giggle",
-      text,
+      emotion: parsed.emotion || "giggle",
+      text: parsed.reply,
       decision: decideNextAction(state, ui),
+      lang,
       poweredBy: "nvidia-ai",
     };
   } catch {

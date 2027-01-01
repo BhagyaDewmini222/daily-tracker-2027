@@ -1,0 +1,262 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+
+import { AppStore } from "../src/core/store.js";
+import { APK_AI_CONFIG } from "../src/services/apkRuntimeConfig.js";
+import {
+  executeLukaAgentAction,
+  formatMistakeCoachReply,
+  inspectUserActivityIssue,
+  parseLocalVoiceOrTextCommand,
+} from "../src/services/lukaAgentActions.js";
+import {
+  askLukaSmart,
+  clearLukaAiHistory,
+  parseLukaAiJsonResponse,
+  setSavedApkNvidiaKey,
+} from "../src/services/lukaNvidiaAi.js";
+import {
+  detectUserLanguage,
+  sanitizeForCatSpeech,
+  speakLukaCatVoice,
+} from "../src/services/lukaVoice.js";
+import {
+  APK_BEAST_TRIGGER_MS,
+  BEAST_TRIGGER_MS,
+  getBeastTiming,
+} from "../src/views/catSpirit.js";
+
+const ROOT = path.resolve(import.meta.dirname, "..");
+
+function createMemoryStorage() {
+  const map = new Map();
+  return {
+    get length() { return map.size; },
+    key(i) { return [...map.keys()][i] ?? null; },
+    getItem(k) { return map.has(k) ? map.get(k) : null; },
+    setItem(k, v) { map.set(k, String(v)); },
+    removeItem(k) { map.delete(k); },
+    clear() { map.clear(); },
+  };
+}
+
+test("APK 1: 5-minute Beast Timer ONLY in Android APK vs 1-minute on Web + verified NVIDIA NIM models", () => {
+  assert.equal(BEAST_TRIGGER_MS, 60000);
+  assert.equal(APK_BEAST_TRIGGER_MS, 300000);
+
+  const webTiming = getBeastTiming(null);
+  assert.equal(webTiming.triggerMs, 60000);
+
+  const apkTiming = getBeastTiming({ Capacitor: { isNativePlatform: () => true } });
+  assert.equal(apkTiming.triggerMs, 300000);
+  assert.equal(apkTiming.warningMs, 270000);
+
+  // Verified live flagship NVIDIA NIM model slugs + zero committed key
+  assert.equal(APK_AI_CONFIG.nvidiaApiKey, "");
+  assert.equal(APK_AI_CONFIG.model, "qwen/qwen4-35b-a3b");
+  assert.equal(APK_AI_CONFIG.sinhalaModel, "google/gemma-3-12b-it");
+  assert.equal(APK_AI_CONFIG.fallbackModel, "nvidia/nemotron-3.5-lightning-30b-a3b");
+});
+
+test("APK 2: Bilingual Language Detection (English, Sinhala Script & Singlish) + Cute Cat TTS", async () => {
+  globalThis.localStorage = createMemoryStorage();
+  assert.equal(detectUserLanguage("Add 500 rupee coffee expense"), "en");
+  assert.equal(detectUserLanguage("මට වතුර වීදුරුවක් දාන්න"), "si");
+  assert.equal(detectUserLanguage("kohomada luka mata wathura ekak danna"), "si");
+  assert.equal(detectUserLanguage("mata ada harima mahansi"), "si");
+
+  // Emoji sanitizer keeps spoken text clean
+  assert.equal(sanitizeForCatSpeech("Meow! 🐾✨ Great job!! 💜"), "Meow! Great job!!");
+
+  // TTS is strictly APK-only (returns false on web!)
+  assert.equal(await speakLukaCatVoice("Hello!", { win: null }), false);
+
+  // Inside APK: speaks with cute cat pitch (1.38) & auto-switches en-US / si-LK!
+  const calls = [];
+  const mockApkWin = {
+    Capacitor: {
+      isNativePlatform: () => true,
+      Plugins: {
+        TextToSpeech: {
+          stop: async () => {},
+          speak: async (opts) => calls.push(opts),
+        },
+      },
+    },
+  };
+  await speakLukaCatVoice("Meow! Good job queen! ✨", { win: mockApkWin, chirp: false });
+  await speakLukaCatVoice("මියාව්! ඔයා නම් සුපිරි! 💜", { win: mockApkWin, chirp: false });
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0].lang, "en-US");
+  assert.equal(calls[0].pitch, 1.38);
+  assert.equal(calls[1].lang, "si-LK");
+  assert.equal(calls[1].pitch, 1.38);
+});
+
+test("APK 3: Direct English, Sinhala & Singlish Voice/Text App Management Commands Execute Safely", () => {
+  globalThis.localStorage = createMemoryStorage();
+  const store = new AppStore();
+  store.ui.today = "2027-01-10";
+  store.ui.selectedDate = "2027-01-10";
+
+  // 1. Add quick task (English)
+  const c1 = parseLocalVoiceOrTextCommand("Add task finish organic chemistry");
+  assert.equal(c1.type, "add_quick_task");
+  assert.equal(executeLukaAgentAction(c1, store).executed, true);
+  assert.equal(store.state.days["2027-01-10"].quickTasks[0].text, "finish organic chemistry");
+
+  // 2. Complete task (English)
+  const c2 = parseLocalVoiceOrTextCommand("complete organic chemistry");
+  assert.equal(c2.type, "complete_task");
+  assert.equal(executeLukaAgentAction(c2, store).executed, true);
+  assert.equal(store.state.days["2027-01-10"].quickTasks[0].done, true);
+
+  // 3. Add water (Sinhala!)
+  const c3 = parseLocalVoiceOrTextCommand("වතුර වීදුරුවක් දාන්න");
+  assert.equal(c3.type, "add_water");
+  assert.equal(executeLukaAgentAction(c3, store).executed, true);
+  assert.equal(store.state.days["2027-01-10"].water, 1);
+
+  // 4. Add LKR expense (English) & income
+  const c4 = parseLocalVoiceOrTextCommand("spent 750 on iced coffee");
+  assert.equal(c4.type, "add_transaction");
+  assert.equal(executeLukaAgentAction(c4, store).executed, true);
+  assert.equal(store.state.transactions[0].amount, 750);
+
+  // 5. Add Reminder in 20 minutes
+  const c5 = parseLocalVoiceOrTextCommand("remind me in 20 minutes to call mom");
+  assert.equal(c5.type, "add_reminder");
+  assert.equal(executeLukaAgentAction(c5, store).executed, true);
+  assert.equal(store.state.reminders[0].text, "call mom");
+
+  // 6. Navigate to Money
+  const c6 = parseLocalVoiceOrTextCommand("open money");
+  assert.equal(c6.type, "navigate");
+  executeLukaAgentAction(c6, store);
+  assert.equal(store.ui.page, "Money");
+
+  // 7. Journal + Focus + Mood + Habit + Goal
+  executeLukaAgentAction(parseLocalVoiceOrTextCommand("set focus to ace mock exam"), store);
+  assert.equal(store.state.days["2027-01-10"].focus, "ace mock exam");
+  executeLukaAgentAction(parseLocalVoiceOrTextCommand("add habit Morning Yoga"), store);
+  assert.equal(store.state.habits[0].name, "Morning Yoga");
+  executeLukaAgentAction(parseLocalVoiceOrTextCommand("add goal Finish A/L Syllabus"), store);
+  assert.equal(store.state.goals[0].title, "Finish A/L Syllabus");
+  executeLukaAgentAction(parseLocalVoiceOrTextCommand("journal feeling proud today"), store);
+  assert.match(store.state.days["2027-01-10"].reflection, /feeling proud today/);
+});
+
+test("APK 4: Structured NVIDIA AI JSON Agent Routes Sinhala -> Gemma 3, English -> Qwen 4 & Executes Actions", async () => {
+  globalThis.localStorage = createMemoryStorage();
+  clearLukaAiHistory();
+  setSavedApkNvidiaKey("nvapi-mock-key-0123456789abcdef0123456789");
+
+  const store = new AppStore();
+  store.ui.today = "2027-01-10";
+  store.ui.selectedDate = "2027-01-10";
+
+  // Test JSON parser strips <think> blocks and markdown code fences cleanly
+  const parsedFence = parseLukaAiJsonResponse(
+    `<think>User wants water</think>\n\`\`\`json\n{"reply":"Done queen! 💧","emotion":"giggle","action":{"type":"add_water","delta":2}}\n\`\`\``
+  );
+  assert.equal(parsedFence.reply, "Done queen! 💧");
+  assert.equal(parsedFence.action.type, "add_water");
+  assert.equal(parsedFence.action.delta, 2);
+
+  // Track which model NVIDIA receives for English vs Sinhala
+  const usedModels = [];
+  const mockApkWin = {
+    Capacitor: {
+      isNativePlatform: () => true,
+      Plugins: {
+        CapacitorHttp: {
+          post: async (req) => {
+            usedModels.push(req.data.model);
+            const isSi = req.data.model === "google/gemma-3-12b-it";
+            return {
+              status: 200,
+              data: {
+                choices: [
+                  {
+                    message: {
+                      content: isSi
+                        ? JSON.stringify({
+                            reply: "ඔන්න වතුර වීදුරුවක් දැම්මා! ලූකාටත් ටිකක් දෙන්න එපා මම පූසෙක්! 😼💧",
+                            emotion: "giggle",
+                            action: { type: "add_water", delta: 1 },
+                          })
+                        : JSON.stringify({
+                            reply: "Boom! Added Rs. 1,200 lunch — my tiny cat brain tracks every rupee! 💸",
+                            emotion: "giggle",
+                            action: { type: "add_transaction", txType: "expense", amount: 1200, desc: "Lunch" },
+                          }),
+                    },
+                  },
+                ],
+              },
+            };
+          },
+        },
+      },
+    },
+  };
+
+  // English command -> Qwen 4 35B + executes LKR expense!
+  const enRes = await askLukaSmart("I spent 1200 on lunch", store.state, store.ui, {
+    win: mockApkWin,
+    store,
+  });
+  assert.equal(enRes.poweredBy, "nvidia-ai");
+  assert.equal(enRes.model, "qwen/qwen4-35b-a3b");
+  assert.equal(enRes.actionExecuted, "add_transaction");
+  assert.equal(store.state.transactions[0].amount, 1200);
+
+  // Sinhala command -> Gemma 3 12B + executes water increment + replies in Sinhala!
+  const siRes = await askLukaSmart("මම වතුර බිව්වා ලූකා", store.state, store.ui, {
+    win: mockApkWin,
+    store,
+  });
+  assert.equal(siRes.poweredBy, "nvidia-ai");
+  assert.equal(siRes.model, "google/gemma-3-12b-it");
+  assert.equal(siRes.lang, "si");
+  assert.equal(siRes.actionExecuted, "add_water");
+  assert.equal(store.state.days["2027-01-10"].water, 1);
+});
+
+test("APK 5: Proactive Mistake & Anomaly Watcher + Android Manifest Voice Permissions", () => {
+  globalThis.localStorage = createMemoryStorage();
+  const store = new AppStore();
+  store.ui.today = "2027-01-10";
+  store.ui.selectedDate = "2027-01-10";
+
+  // 1. Duplicate task detection
+  store.addQuickTask("Read Physics", "2027-01-10");
+  store.addQuickTask("read physics", "2027-01-10");
+  const dupIssue = inspectUserActivityIssue({ quickTasksToday: 1 }, store.state, store.ui, "en");
+  assert.ok(dupIssue);
+  assert.match(dupIssue.text, /see double/i);
+
+  // 2. Huge single LKR expense warning (Sinhala!)
+  store.addTransaction({ type: "expense", desc: "Typo", amount: 50000, date: "2027-01-10" });
+  const bigExpIssue = inspectUserActivityIssue({ txCount: 0 }, store.state, store.ui, "si");
+  assert.ok(bigExpIssue);
+  assert.match(bigExpIssue.text, /50,000/);
+
+  // 3. Past goal deadline warning
+  store.addGoal({ title: "Old Goal", deadline: "2026-12-01" });
+  const pastGoalIssue = inspectUserActivityIssue({ goalCount: 0 }, store.state, store.ui, "en");
+  assert.ok(pastGoalIssue);
+  assert.match(pastGoalIssue.text, /past/i);
+
+  // 4. Mistake validation coaching (English + Sinhala)
+  assert.match(formatMistakeCoachReply("Invalid email", "en"), /hiccup/i);
+  assert.match(formatMistakeCoachReply("Invalid email", "si"), /වැරදුණා/);
+
+  // 5. Android Manifest has RECORD_AUDIO + Speech/TTS queries
+  const manifest = fs.readFileSync(path.join(ROOT, "android/app/src/main/AndroidManifest.xml"), "utf8");
+  assert.ok(manifest.includes("android.permission.RECORD_AUDIO"));
+  assert.ok(manifest.includes("android.speech.RecognitionService"));
+  assert.ok(manifest.includes("android.intent.action.TTS_SERVICE"));
+});

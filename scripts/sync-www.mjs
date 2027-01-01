@@ -52,7 +52,7 @@ const injectedNvidiaKey = String(process.env.NVIDIA_API_KEY || "").trim();
 const cfgOutPath = path.join(OUT, "src", "services", "apkRuntimeConfig.js");
 fs.writeFileSync(
   cfgOutPath,
-  `export const APK_AI_CONFIG = {\n  nvidiaApiKey: ${JSON.stringify(injectedNvidiaKey)},\n  model: "meta/llama-3.3-70b-instruct",\n  fallbackModel: "meta/llama-3.1-8b-instruct",\n};\n`,
+  `export const APK_AI_CONFIG = {\n  nvidiaApiKey: ${JSON.stringify(injectedNvidiaKey)},\n  model: "qwen/qwen4-35b-a3b",\n  sinhalaModel: "google/gemma-3-12b-it",\n  fallbackModel: "nvidia/nemotron-3.5-lightning-30b-a3b",\n};\n`,
   "utf8"
 );
 

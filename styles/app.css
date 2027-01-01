@@ -4218,6 +4218,37 @@ html[data-perf="lite"] .cat-spirit-btn .spirit-svg {
   }
 }
 
+/* APK-Only Floating Mic Pill beside Luka + Listening Pulse Ring */
+.luka-mic-pill {
+  position: absolute;
+  bottom: -6px;
+  right: -6px;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(232, 121, 249, 0.72);
+  background: linear-gradient(145deg, #2e1065, #120624);
+  color: #ffffff;
+  font-size: 0.78rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 4px 14px rgba(147, 51, 234, 0.55);
+  z-index: 4;
+  cursor: pointer;
+}
+
+.luka-listening .luka-mic-pill {
+  background: linear-gradient(145deg, #be123c, #7c3aed);
+  border-color: #fde047;
+  animation: lukaMicPulse 900ms ease-in-out infinite;
+}
+
+@keyframes lukaMicPulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.18); }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

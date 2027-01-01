@@ -12,6 +12,11 @@ import {
   syncScheduleToServiceWorker,
 } from "../services/notifications.js";
 import {
+  getMicPermissionStatus,
+  requestMicPermission,
+} from "../services/lukaVoice.js";
+import { isNativeAndroidApk } from "../services/nativeAndroid.js";
+import {
   getLocationPermissionStatus,
   requestLocationPermissionForWeather,
 } from "../services/weather.js";
@@ -55,16 +60,19 @@ export class PermissionOnboardingModal {
     this.state = {
       notif: "prompt",
       location: "prompt",
+      mic: "unsupported",
     };
   }
 
   async refreshStatuses() {
-    const [notifCap, locStatus] = await Promise.all([
+    const [notifCap, locStatus, micStatus] = await Promise.all([
       getBackgroundNotificationCapabilities().catch(() => ({ permission: "prompt" })),
       getLocationPermissionStatus().catch(() => "prompt"),
+      getMicPermissionStatus().catch(() => "unsupported"),
     ]);
     this.state.notif = notifCap?.permission || "prompt";
     this.state.location = locStatus || "prompt";
+    this.state.mic = micStatus || "unsupported";
     return this.state;
   }
 
@@ -161,6 +169,25 @@ export class PermissionOnboardingModal {
             </div>
           </div>
 
+          ${
+            isNativeAndroidApk()
+              ? `<div class="inner-tile perm-row">
+                  <div class="perm-row-info">
+                    <div class="small" style="font-weight:700">🎤 Microphone for Luka Voice Commands</div>
+                    <div class="xs muted">Talk directly to Luka in English or සිංහල to manage tasks, money &amp; reminders!</div>
+                  </div>
+                  <div class="perm-row-right">
+                    ${statusPill(this.state.mic)}
+                    ${
+                      this.state.mic !== "granted" && this.state.mic !== "unsupported"
+                        ? `<button type="button" class="btn small" data-perm-one="mic" ${this.busy ? "disabled" : ""}>Allow</button>`
+                        : ""
+                    }
+                  </div>
+                </div>`
+              : ""
+          }
+
           <div class="inner-tile perm-row">
             <div class="perm-row-info">
               <div class="small" style="font-weight:700">🖼️ Local Storage &amp; Photo Cache</div>
@@ -220,6 +247,14 @@ export class PermissionOnboardingModal {
       this.render();
     });
 
+    this.host.querySelector("[data-perm-one='mic']")?.addEventListener("click", async () => {
+      this.busy = true;
+      this.render();
+      this.state.mic = await requestMicPermission();
+      this.busy = false;
+      this.render();
+    });
+
     this.host.querySelector("#permAllowAllBtn")?.addEventListener("click", async () => {
       if (allGranted) {
         this.close({ markDone: true });
@@ -237,6 +272,10 @@ export class PermissionOnboardingModal {
 
       if (this.state.location !== "granted" && this.state.location !== "unsupported") {
         this.state.location = await requestLocationPermissionForWeather();
+      }
+
+      if (isNativeAndroidApk() && this.state.mic !== "granted" && this.state.mic !== "unsupported") {
+        this.state.mic = await requestMicPermission();
       }
 
       this.busy = false;

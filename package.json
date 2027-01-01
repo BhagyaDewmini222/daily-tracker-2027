@@ -5,13 +5,15 @@
   "private": true,
   "description": "MY 2027 Witch's Black Cat Planner — Zero-Build Web PWA + Lightweight Standalone Android APK (Capacitor)",
   "scripts": {
-    "test": "node --test tests/algorithms.test.mjs tests/deep-verification.test.mjs tests/e2e-full-simulation.test.mjs tests/firebase-auth-sync.test.mjs tests/intelligence-algorithms.test.mjs",
+    "test": "node --test tests/algorithms.test.mjs tests/deep-verification.test.mjs tests/e2e-full-simulation.test.mjs tests/firebase-auth-sync.test.mjs tests/intelligence-algorithms.test.mjs tests/luka-apk-assistant.test.mjs",
     "sync:www": "node scripts/sync-www.mjs",
     "cap:sync": "npm run sync:www && npx cap sync android",
     "apk:debug": "npm run cap:sync && cd android && ./gradlew assembleDebug",
     "apk:release": "npm run cap:sync && cd android && ./gradlew assembleRelease"
   },
   "dependencies": {
+    "@capacitor-community/speech-recognition": "^6.0.1",
+    "@capacitor-community/text-to-speech": "^5.1.0",
     "@capacitor/android": "^6.2.0",
     "@capacitor/app": "^6.0.2",
     "@capacitor/core": "^6.2.0",

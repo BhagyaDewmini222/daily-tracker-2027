@@ -24,8 +24,22 @@ import {
 import {
   askLukaSmart,
   generateLukaAiIdleThought,
+  getLastUserLanguage,
   isLukaNvidiaAiReady,
 } from "../services/lukaNvidiaAi.js";
+import {
+  formatMistakeCoachReply,
+  inspectUserActivityIssue,
+} from "../services/lukaAgentActions.js";
+import {
+  getVoiceInputLang,
+  isLukaVoiceOutputEnabled,
+  listenLukaVoiceCommand,
+  setLukaVoiceOutputEnabled,
+  setVoiceInputLang,
+  speakLukaCatVoice,
+} from "../services/lukaVoice.js";
+import { isNativeAndroidApk } from "../services/nativeAndroid.js";
 import { esc } from "../utils/format.js";
 import { decorateSpookyBranches } from "./branchBorders.js";
 import { icon } from "./icons.js";
@@ -36,7 +50,16 @@ export const CAUGHT_STAY_MS = 10000;
 export const DOUBLE_TAP_MS = 380;
 export const BEAST_TRIGGER_MS = 60000;
 export const BEAST_WARNING_MS = 45000;
+export const APK_BEAST_TRIGGER_MS = 300000; // 5 minutes exclusively in Android APK!
+export const APK_BEAST_WARNING_MS = 270000;
 export const BEAST_PETS_TO_CALM = 5;
+
+export function getBeastTiming(win = typeof window !== "undefined" ? window : null) {
+  if (isNativeAndroidApk(win)) {
+    return { triggerMs: APK_BEAST_TRIGGER_MS, warningMs: APK_BEAST_WARNING_MS };
+  }
+  return { triggerMs: BEAST_TRIGGER_MS, warningMs: BEAST_WARNING_MS };
+}
 
 export function classifyMinaGesture({ elapsedMs, moveDistPx, isSecondTapWithinWindow }) {
   if (elapsedMs >= HOLD_TO_MOVE_MS) return "move";
@@ -559,13 +582,17 @@ export class BlackCatSpirit {
     this.vignetteEl = null;
     this.beastBannerEl = null;
 
-    // Store milestone snapshots
+    // Store milestone snapshots (including APK mistake-watcher counts)
     this.prevPage = null;
     this.prevTasksDone = -1;
     this.prevWater = -1;
     this.prevMood = "";
     this.prevTxCount = -1;
     this.prevRoutineCount = -1;
+    this.prevQuickTasksToday = 0;
+    this.prevRemCount = 0;
+    this.prevGoalCount = 0;
+    this.isListeningVoice = false;
   }
 
   isMuted() {
@@ -597,6 +624,7 @@ export class BlackCatSpirit {
     this.nextRoamPickAt = Date.now() + 2600;
     this.lastTouchAt = Date.now();
 
+    const isApk = isNativeAndroidApk();
     this.host.innerHTML = `
       <div class="cat-spirit-dock" id="catSpiritDock">
         <div class="spirit-hearts" id="spiritHearts" aria-hidden="true"></div>
@@ -607,6 +635,11 @@ export class BlackCatSpirit {
           ${renderLukaSvg()}
           <span class="spirit-pulse-dot" aria-hidden="true"></span>
         </button>
+        ${
+          isApk
+            ? `<button type="button" class="luka-mic-pill" id="lukaFloatingMicBtn" aria-label="Speak voice command to Luka" title="Tap to speak to Luka (English / Sinhala)">🎤</button>`
+            : ""
+        }
       </div>
       <div class="spirit-popover hidden" id="spiritPopover" role="dialog" aria-label="Luka Familiar Menu"></div>
     `;
@@ -615,7 +648,26 @@ export class BlackCatSpirit {
     this.heartsEl = this.host.querySelector("#spiritHearts");
     this.speechEl = this.host.querySelector("#spiritSpeech");
     this.btnEl = this.host.querySelector("#catSpiritBtn");
+    this.micBtnEl = this.host.querySelector("#lukaFloatingMicBtn");
     this.popoverEl = this.host.querySelector("#spiritPopover");
+
+    this.micBtnEl?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      this.handleVoiceCommand();
+    });
+
+    // APK Hidden Assistant: gently coach user whenever any validation/input mistake happens!
+    if (isApk) {
+      this.store.onToast((msg, opts) => {
+        if (opts?.tone === "error" && !this.beastMode && !this.isSleeping()) {
+          const coach = formatMistakeCoachReply(msg, getLastUserLanguage());
+          if (coach) {
+            this.setEmotion("bothering", 4500);
+            this.speak(coach, { duration: 6000, trackIgnore: false, speakAloud: true });
+          }
+        }
+      });
+    }
 
     this.captureSnapshot();
     this.bindInteractions();
@@ -724,17 +776,20 @@ export class BlackCatSpirit {
         return;
       }
 
-      if (ignoredMs >= BEAST_WARNING_MS && !this.beastWarningShown) {
+      const { triggerMs, warningMs } = getBeastTiming();
+
+      if (ignoredMs >= warningMs && !this.beastWarningShown) {
         this.beastWarningShown = true;
         this.setEmotion("bothering", 0);
-        this.speak("15 seconds left!! Ignore Luka for 1 full minute and I'm turning into a GIANT WILD BEAST!! 😼🔥", {
+        const minsLabel = isNativeAndroidApk() ? "5 full minutes" : "1 full minute";
+        this.speak(`30 seconds left!! Ignore Luka for ${minsLabel} and I'm turning into a GIANT WILD BEAST!! 😼🔥`, {
           showPetCta: true,
           duration: 9000,
           trackIgnore: false,
         });
       }
 
-      if (ignoredMs >= BEAST_TRIGGER_MS) {
+      if (ignoredMs >= triggerMs) {
         this.enterBeastMode();
       }
     }, 1000);
@@ -1431,6 +1486,59 @@ export class BlackCatSpirit {
     );
   }
 
+  /* ------------------------ APK Voice Command Handler --------------------- */
+
+  async handleVoiceCommand() {
+    if (!isNativeAndroidApk() || this.isListeningVoice) return;
+    if (this.beastMode) {
+      this.petLuka();
+      return;
+    }
+    this.catchLuka();
+    this.isListeningVoice = true;
+    this.dockEl?.classList.add("luka-listening");
+    const lang = getVoiceInputLang();
+    this.speak(lang === "si-LK" ? "ලූකා අහගෙන ඉන්නේ… කියන්න! 🎤" : "Luka is listening… speak now! 🎤", {
+      duration: 8000,
+      trackIgnore: false,
+      forceWhileSleeping: true,
+    });
+
+    const heard = await listenLukaVoiceCommand({ lang });
+    this.isListeningVoice = false;
+    this.dockEl?.classList.remove("luka-listening");
+
+    if (!heard.ok) {
+      this.speak(heard.error || "Didn't catch that — tap 🎤 to try again! 🐾", {
+        duration: 4200,
+        trackIgnore: false,
+      });
+      return;
+    }
+
+    if (this.isSleeping()) this.setSleepMode(false);
+    this.speak(`“${heard.transcript}” — thinking… ✨`, { duration: 6000, trackIgnore: false });
+
+    const res = await askLukaSmart(heard.transcript, this.store.state, this.store.ui, {
+      store: this.store,
+      spiritCtrl: this,
+    });
+    this.chatReply = res;
+    if (res.emotion) this.setEmotion(res.emotion, 4500);
+    this.celebrate();
+    this.speak(res.reply, {
+      decision: res.decision || null,
+      duration: 7500,
+      trackIgnore: false,
+      speakAloud: true,
+      speechLang: res.lang,
+    });
+    if (this.open) {
+      this.renderPopover();
+      this.positionPopover();
+    }
+  }
+
   /* ------------------------ Live Store Reactions -------------------------- */
 
   captureSnapshot() {
@@ -1443,6 +1551,9 @@ export class BlackCatSpirit {
     this.prevMood = sum.mood;
     this.prevTxCount = s.transactions.length;
     this.prevRoutineCount = s.routine.length;
+    this.prevQuickTasksToday = (s.days?.[today]?.quickTasks || []).length;
+    this.prevRemCount = (s.reminders || []).length;
+    this.prevGoalCount = (s.goals || []).length;
   }
 
   reactToStoreChange() {
@@ -1453,6 +1564,28 @@ export class BlackCatSpirit {
     const s = this.store.state;
     const ui = this.store.ui;
     const sum = getDaySummary(s, ui.today, ui.today);
+
+    // APK Hidden Assistant: proactively catch mistakes/anomalies (duplicates, past dates, huge spend!)
+    if (isNativeAndroidApk() && !this.isSleeping()) {
+      const issue = inspectUserActivityIssue(
+        {
+          quickTasksToday: this.prevQuickTasksToday,
+          remCount: this.prevRemCount,
+          goalCount: this.prevGoalCount,
+          txCount: this.prevTxCount,
+          routineCount: this.prevRoutineCount,
+        },
+        s,
+        ui,
+        getLastUserLanguage()
+      );
+      if (issue) {
+        this.setEmotion(issue.emotion || "bothering", 5500);
+        this.speak(issue.text, { duration: 7000, trackIgnore: false, speakAloud: true });
+        this.captureSnapshot();
+        return;
+      }
+    }
 
     if (this.prevPage && ui.page !== this.prevPage) {
       this.prevPage = ui.page;
@@ -1534,7 +1667,10 @@ export class BlackCatSpirit {
 
   /* --------------------------- Speech Bubble UI --------------------------- */
 
-  speak(text, { decision = null, showPetCta = false, duration = 6000, trackIgnore = false, forceWhileSleeping = false } = {}) {
+  speak(text, { decision = null, showPetCta = false, duration = 6000, trackIgnore = false, forceWhileSleeping = false, speakAloud = false, speechLang } = {}) {
+    if (speakAloud && isNativeAndroidApk()) {
+      speakLukaCatVoice(text, { lang: speechLang });
+    }
     if (!this.speechEl || (this.isSleeping() && !forceWhileSleeping) || this.open) return;
     this.activeSpeechDecision = decision;
     this.speechVisible = true;
@@ -1741,6 +1877,10 @@ export class BlackCatSpirit {
     const affection = this.store.state.profile?.mina?.affection || 3;
     const sleeping = this.isSleeping();
 
+    const isApk = isNativeAndroidApk();
+    const voiceLang = getVoiceInputLang();
+    const voiceOn = isLukaVoiceOutputEnabled();
+
     this.popoverEl.innerHTML = `
       <div class="spirit-panel-head">
         <div class="actions" style="gap:6px">
@@ -1757,11 +1897,27 @@ export class BlackCatSpirit {
       </div>
 
       <div class="xs muted" style="margin-bottom:8px">
-        Rub Luka to pet · Hold 1s &amp; drag to move · Double-tap for menu · Ignore 1m = Wild Beast!
+        ${
+          isApk
+            ? "Talk/type in English or සිංහල · Hold 1s to move · Ignore 5m = Wild Beast!"
+            : "Rub Luka to pet · Hold 1s &amp; drag to move · Double-tap for menu · Ignore 1m = Wild Beast!"
+        }
       </div>
 
+      ${
+        isApk
+          ? `<div class="actions" style="margin-bottom:8px;gap:6px">
+              <button type="button" class="btn small primary" data-spirit-voice style="flex:1">🎤 ${this.isListeningVoice ? "Listening…" : "Speak to Luka"}</button>
+              <button type="button" class="btn small" data-spirit-lang title="Switch voice language">${voiceLang === "si-LK" ? "සිංහල" : "EN"}</button>
+              <button type="button" class="btn small ghost" data-spirit-tts title="Toggle Luka cute cat voice">${voiceOn ? "🔊" : "🔇"}</button>
+            </div>`
+          : ""
+      }
+
       <form id="askLukaForm" class="actions" style="margin-bottom:10px;gap:6px">
-        <input id="askLukaInput" class="field" style="flex:1;min-height:36px;padding:6px 10px" placeholder="Ask Luka anything (plan, mood, budget, advice)…" maxlength="200" ${this.chatThinking ? "disabled" : ""}>
+        <input id="askLukaInput" class="field" style="flex:1;min-height:36px;padding:6px 10px" placeholder="${
+          isApk ? "Ask or command Luka (English / සිංහල)…" : "Ask Luka anything (plan, mood, budget, advice)…"
+        }" maxlength="220" ${this.chatThinking ? "disabled" : ""}>
         <button type="submit" class="btn small primary" ${this.chatThinking ? "disabled" : ""}>${this.chatThinking ? "…" : "Ask"}</button>
       </form>
 
@@ -1827,20 +1983,39 @@ export class BlackCatSpirit {
       this.setSleepMode(next);
       this.setOpen(false);
     });
+    this.popoverEl.querySelector("[data-spirit-voice]")?.addEventListener("click", () => {
+      this.setOpen(false);
+      this.handleVoiceCommand();
+    });
+    this.popoverEl.querySelector("[data-spirit-lang]")?.addEventListener("click", () => {
+      const next = getVoiceInputLang() === "si-LK" ? "en-US" : "si-LK";
+      setVoiceInputLang(next);
+      this.renderPopover();
+    });
+    this.popoverEl.querySelector("[data-spirit-tts]")?.addEventListener("click", () => {
+      setLukaVoiceOutputEnabled(!isLukaVoiceOutputEnabled());
+      this.renderPopover();
+    });
     this.popoverEl.querySelector("#askLukaForm")?.addEventListener("submit", async (e) => {
       e.preventDefault();
       const inp = this.popoverEl.querySelector("#askLukaInput");
       const q = (inp?.value || "").trim();
-      if (isLukaNvidiaAiReady()) {
+      if (isNativeAndroidApk()) {
         this.chatThinking = true;
         this.renderPopover();
         this.positionPopover();
-        this.chatReply = await askLukaSmart(q, this.store.state, this.store.ui);
+        this.chatReply = await askLukaSmart(q, this.store.state, this.store.ui, {
+          store: this.store,
+          spiritCtrl: this,
+        });
         this.chatThinking = false;
+        if (this.chatReply?.reply) {
+          speakLukaCatVoice(this.chatReply.reply, { lang: this.chatReply.lang });
+        }
       } else {
         this.chatReply = askLukaBrain(q, this.store.state, this.store.ui);
       }
-      this.setEmotion("giggle", 3000);
+      this.setEmotion(this.chatReply?.emotion || "giggle", 3000);
       this.celebrate();
       this.renderPopover();
       this.positionPopover();

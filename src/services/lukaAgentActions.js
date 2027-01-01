@@ -1,0 +1,560 @@
+/**
+ * Luka Hidden Assistant — Full App Management Action Executor, Bilingual Command Parser
+ * (English + Sinhala + Singlish), and Proactive User Mistake/Anomaly Watcher!
+ */
+
+import { getDaySummary } from "../domain/algorithms.js";
+import { diffDays, formatDateKey } from "../utils/date.js";
+import { formatLKR } from "../utils/format.js";
+import { detectUserLanguage } from "./lukaVoice.js";
+
+const VALID_PAGES = {
+  home: "Home",
+  dashboard: "Home",
+  calendar: "Calendar",
+  progress: "Progress",
+  insights: "Progress",
+  stats: "Progress",
+  habits: "Habits",
+  habit: "Habits",
+  goals: "Goals",
+  goal: "Goals",
+  journal: "Journal",
+  diary: "Journal",
+  mood: "Mood",
+  money: "Money",
+  finance: "Money",
+  budget: "Money",
+  wallet: "Money",
+  reminders: "Reminders",
+  reminder: "Reminders",
+  profile: "Profile",
+  settings: "Profile",
+  // Sinhala page keywords
+  "මුල්": "Home",
+  "කැලැන්ඩර": "Calendar",
+  "පුරුදු": "Habits",
+  "ඉලක්ක": "Goals",
+  "ඩයරි": "Journal",
+  "මුදල්": "Money",
+  "වියදම්": "Money",
+  "මතක්": "Reminders",
+  "සැකසුම්": "Profile",
+};
+
+function normalizeMood(raw) {
+  const s = String(raw || "").toLowerCase();
+  if (/(amazing|great|awesome|excited|super|සුපිරි|නියම)/.test(s)) return "Amazing 😍";
+  if (/(happy|good|nice|smile|සතුට|හොඳ)/.test(s)) return "Happy 😊";
+  if (/(calm|peace|okay|fine|chill|සන්සුන්|සාමාන්‍ය)/.test(s)) return "Okay 😐";
+  if (/(tired|sleepy|exhaust|මහන්සි|නිදිමත)/.test(s)) return "Tired 😴";
+  if (/(stress|angry|annoy|overwhelm|පීඩන|තරහ)/.test(s)) return "Stressed 😤";
+  if (/(sad|cry|down|lonely|දුක|අඬන)/.test(s)) return "Sad 😔";
+  return "Happy 😊";
+}
+
+function futureIsoInMinutes(minutes) {
+  const d = new Date(Date.now() + Math.max(1, Number(minutes) || 15) * 60000);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  const hh = String(d.getHours()).padStart(2, "0");
+  const mm = String(d.getMinutes()).padStart(2, "0");
+  return `${y}-${m}-${day}T${hh}:${mm}`;
+}
+
+/**
+ * Deterministic offline/instant parser for direct English, Sinhala & Singlish app commands.
+ * Works even without internet AND acts as a safety net alongside NVIDIA AI JSON actions!
+ */
+export function parseLocalVoiceOrTextCommand(rawText) {
+  const text = String(rawText || "").trim();
+  if (!text) return null;
+  const low = text.toLowerCase();
+
+  // 1. Undo
+  if (/^(undo|undo last|revert|ආපසු ගන්න|අවලංගු කරන්න)\b/i.test(text)) {
+    return { type: "undo" };
+  }
+
+  // 2. Sleep / Wake Luka
+  if (/(go to sleep|sleep luka|luka sleep|නිදාගන්න|නිදා ගන්න|nidaganna)/i.test(low)) {
+    return { type: "sleep_luka" };
+  }
+  if (/(wake up luka|luka wake|ඇහැරෙන්න|aharenna)/i.test(low)) {
+    return { type: "wake_luka" };
+  }
+
+  // 3. Weather refresh
+  if (/(check weather|refresh weather|update weather|what'?s the weather|කාලගුණය|kalagunaya)/i.test(low)) {
+    return { type: "refresh_weather" };
+  }
+
+  // 4. Water / Hydration
+  const waterSetMatch = text.match(/(?:set water(?: to)?|water)\s+(\d{1,2})\b/i);
+  if (waterSetMatch) {
+    return { type: "set_water", count: Number(waterSetMatch[1]) };
+  }
+  if (/(add water|drink water|drank water|\+1 water|log water|වතුර|wathura)/i.test(low) && !/(how much|left|goal|\?)/i.test(low)) {
+    return { type: "add_water", delta: 1 };
+  }
+
+  // 5. Carryover
+  if (/(bring carryover|pull carryover|move unfinished|carryover)/i.test(low)) {
+    return { type: "bring_carryover" };
+  }
+
+  // 6. Add Reminder ("remind me in 30 minutes to study" / "විනාඩි 30කින් මතක් කරන්න ...")
+  const remMinMatch = text.match(/(?:remind(?: me)?|මතක් කරන්න|mathak karanna).*?(\d{1,3})\s*(?:minutes|minute|mins|min|විනාඩි|vinadi)(?:\s+(?:to|about|for))?\s*(.+)?/i);
+  if (remMinMatch) {
+    const mins = Number(remMinMatch[1]) || 15;
+    const remText = (remMinMatch[2] || text.replace(/^.*?(?:to|about)\s+/i, "") || "Quick reminder").trim();
+    return { type: "add_reminder", text: remText, inMinutes: mins };
+  }
+  const remSimpleMatch = text.match(/^(?:remind me to|add reminder|set reminder|මතක් කරන්න)\s+(.+)/i);
+  if (remSimpleMatch) {
+    return { type: "add_reminder", text: remSimpleMatch[1].trim(), inMinutes: 30 };
+  }
+
+  // 7. Add Money Transaction ("add expense 500 coffee" / "spent 1200 on lunch" / "earned 5000 freelance")
+  const expMatch = text.match(/(?:add expense|spent|paid|expense|වියදම|වියදම්|viyadam)[^\d]*(\d+(?:\.\d{1,2})?)\s*(?:rs\.?|lkr|rupees?|රුපියල්)?\s*(?:on|for)?\s*(.*)/i);
+  if (expMatch) {
+    const amount = Number(expMatch[1]);
+    const desc = (expMatch[2] || "Quick expense").trim() || "Quick expense";
+    if (amount > 0) return { type: "add_transaction", txType: "expense", amount, desc };
+  }
+  const incMatch = text.match(/(?:add income|earned|received|income|ආදායම|ආදායම්|adayam)[^\d]*(\d+(?:\.\d{1,2})?)\s*(?:rs\.?|lkr|rupees?|රුපියල්)?\s*(?:from|for)?\s*(.*)/i);
+  if (incMatch) {
+    const amount = Number(incMatch[1]);
+    const desc = (incMatch[2] || "Income").trim() || "Income";
+    if (amount > 0) return { type: "add_transaction", txType: "income", amount, desc };
+  }
+
+  // 8. Add Quick Task ("add task buy milk", "todo finish chapter 2", "වැඩක් දාන්න ...")
+  const taskMatch = text.match(/^(?:add(?: a)?(?: quick)? task|add todo|new task|add to my tasks|වැඩක් දාන්න|ටාස්ක් එකක් දාන්න|task ekak danna)\s*[:\-]?\s*(.+)/i);
+  if (taskMatch) {
+    return { type: "add_quick_task", text: taskMatch[1].trim() };
+  }
+
+  // 9. Complete Task ("complete study physics", "mark workout done", "finish biology")
+  const doneMatch = text.match(/^(?:complete|finish|check off|mark done|done with)\s+(.+?)(?:\s+done)?$/i);
+  if (doneMatch && doneMatch[1].length >= 2) {
+    return { type: "complete_task", query: doneMatch[1].trim() };
+  }
+
+  // 10. Set Daily Focus
+  const focusMatch = text.match(/^(?:set(?: today'?s)? focus(?: to)?|today'?s focus is|focus on)\s*[:\-]?\s*(.+)/i);
+  if (focusMatch) {
+    return { type: "set_focus", text: focusMatch[1].trim() };
+  }
+
+  // 11. Add Habit / Check Habit
+  const addHabMatch = text.match(/^(?:add(?: a)? habit|new habit|පුරුද්දක් දාන්න)\s*[:\-]?\s*(.+)/i);
+  if (addHabMatch) {
+    return { type: "add_habit", name: addHabMatch[1].trim() };
+  }
+
+  // 12. Add Goal
+  const addGoalMatch = text.match(/^(?:add(?: a)? goal|new goal|ඉලක්කයක් දාන්න)\s*[:\-]?\s*(.+)/i);
+  if (addGoalMatch) {
+    return { type: "add_goal", title: addGoalMatch[1].trim() };
+  }
+
+  // 13. Journal entry
+  const jourMatch = text.match(/^(?:write in journal|add journal|journal entry|journal|dear diary|ඩයරියේ ලියන්න)\s*[:\-]?\s*(.+)/i);
+  if (jourMatch) {
+    return { type: "add_journal", text: jourMatch[1].trim() };
+  }
+
+  // 14. Log Mood ("log mood happy", "set mood stressed")
+  const moodMatch = text.match(/^(?:log mood|set mood|my mood is)\s+(.+)/i);
+  if (moodMatch) {
+    return { type: "set_mood", mood: normalizeMood(moodMatch[1]) };
+  }
+
+  // 15. Open / Navigate Page ("open money", "go to habits", "කැලැන්ඩරය අරින්න")
+  const navMatch = text.match(/^(?:open|go to|show|switch to|view)\s+(?:my\s+)?([a-z]+)/i);
+  if (navMatch) {
+    const page = VALID_PAGES[navMatch[1].toLowerCase()];
+    if (page) return { type: "navigate", page };
+  }
+  for (const [kw, page] of Object.entries(VALID_PAGES)) {
+    if (kw.charCodeAt(0) > 127 && text.includes(kw) && /(අරින්න|පෙන්නන්න|යන්න|බලන්න)/.test(text)) {
+      return { type: "navigate", page };
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Safely executes a structured Luka assistant action directly on `store`.
+ */
+export function executeLukaAgentAction(action, store, spiritCtrl = null) {
+  if (!action || !action.type || action.type === "none" || !store) {
+    return { executed: false };
+  }
+  const today = store.ui.today;
+
+  switch (action.type) {
+    case "add_quick_task": {
+      const t = String(action.text || "").trim();
+      if (!t) return { executed: false };
+      store.addQuickTask(t, action.date || store.ui.selectedDate);
+      return {
+        executed: true,
+        emotion: "giggle",
+        summaryEn: `Added "${t}" to your tasks! 🐾`,
+        summarySi: `"${t}" ඔයාගේ වැඩ ලැයිස්තුවට එකතු කළා! 🐾`,
+      };
+    }
+
+    case "complete_task": {
+      const q = String(action.query || "").trim().toLowerCase();
+      if (!q) return { executed: false };
+      const sum = getDaySummary(store.state, today, today);
+      const rt = sum.routineTasks.find((r) => !r.done && r.task.toLowerCase().includes(q));
+      if (rt) {
+        store.toggleRoutineTask(rt.id, today);
+        return {
+          executed: true,
+          emotion: "giggle",
+          summaryEn: `Checked off "${rt.task}"! Boom, unstoppable! ⚡`,
+          summarySi: `"${rt.task}" ඉවරයි කියලා ලකුණු කළා! නියමයි! ⚡`,
+        };
+      }
+      const qt = sum.quickTasks.find((x) => !x.done && x.text.toLowerCase().includes(q));
+      if (qt) {
+        store.toggleQuickTask(qt.id, today);
+        return {
+          executed: true,
+          emotion: "giggle",
+          summaryEn: `Finished "${qt.text}"! Proud of you! ✨`,
+          summarySi: `"${qt.text}" ඉවර කළා! ඔයා නම් සුපිරි! ✨`,
+        };
+      }
+      return { executed: false };
+    }
+
+    case "add_water": {
+      const delta = Math.max(1, Math.min(8, Number(action.delta) || 1));
+      const cur = getDaySummary(store.state, today, today).water;
+      const next = Math.min(24, cur + delta);
+      store.setWaterCount(next, today);
+      return {
+        executed: true,
+        emotion: "giggle",
+        summaryEn: `Logged +${delta} glass of water (${next}/${store.state.profile.waterGoal || 8})! 💧`,
+        summarySi: `වතුර වීදුරු +${delta} එකතු කළා (${next}/${store.state.profile.waterGoal || 8})! 💧`,
+      };
+    }
+
+    case "set_water": {
+      const count = Math.max(0, Math.min(24, Number(action.count) || 0));
+      const day = store.ensureDay(today);
+      day.water = count;
+      store.commit(`Water set to ${count} glasses 💧`);
+      return {
+        executed: true,
+        emotion: "giggle",
+        summaryEn: `Set today's water to ${count} glasses! 💧`,
+        summarySi: `අද වතුර වීදුරු ${count} ක් ලෙස සටහන් කළා! 💧`,
+      };
+    }
+
+    case "set_focus": {
+      const t = String(action.text || "").trim();
+      if (!t) return { executed: false };
+      store.setDailyFocus(t, today);
+      return {
+        executed: true,
+        emotion: "friendly",
+        summaryEn: `Locked today's #1 focus: "${t}"! 🎯`,
+        summarySi: `අද ප්‍රධාන ඉලක්කය ලෙස "${t}" දැම්මා! 🎯`,
+      };
+    }
+
+    case "set_mood": {
+      const m = normalizeMood(action.mood);
+      store.setMood(m, today);
+      const comfort = /(Sad|Stressed|Tired)/.test(m);
+      return {
+        executed: true,
+        emotion: comfort ? "comfort" : "giggle",
+        summaryEn: comfort
+          ? `Logged ${m}. Hey, breathe with Luka — tough moments pass and I'm right beside you! 💜`
+          : `Logged ${m}! Love seeing that glow on you! ✨`,
+        summarySi: comfort
+          ? `${m} සටහන් කළා. බය වෙන්න එපා, ටිකක් විවේක ගන්න — ලූකා හැමවෙලේම ඔයා ළඟ ඉන්නවා! 💜`
+          : `${m} සටහන් කළා! අද දවස නියමෙටම යනවා! ✨`,
+      };
+    }
+
+    case "add_habit": {
+      const name = String(action.name || "").trim();
+      if (!name) return { executed: false };
+      store.addHabit(name);
+      return {
+        executed: true,
+        emotion: "giggle",
+        summaryEn: `Added new habit "${name}"! Let's build a streak! 🔥`,
+        summarySi: `අලුත් පුරුද්දක් "${name}" එකතු කළා! 🔥`,
+      };
+    }
+
+    case "toggle_habit": {
+      const q = String(action.query || "").trim().toLowerCase();
+      const hb = (store.state.habits || []).find((h) => h.name.toLowerCase().includes(q));
+      if (!hb) return { executed: false };
+      store.toggleHabit(hb.id, today);
+      return {
+        executed: true,
+        emotion: "giggle",
+        summaryEn: `Updated habit "${hb.name}"! 🔥`,
+        summarySi: `"${hb.name}" පුරුද්ද සම්පූර්ණ කළා! 🔥`,
+      };
+    }
+
+    case "add_goal": {
+      const title = String(action.title || "").trim();
+      if (!title) return { executed: false };
+      store.addGoal({ title, deadline: action.deadline || "" });
+      return {
+        executed: true,
+        emotion: "giggle",
+        summaryEn: `Planted new goal "${title}"! Never give up! 🎯`,
+        summarySi: `අලුත් ඉලක්කය "${title}" එකතු කළා! අතහරින්න එපා! 🎯`,
+      };
+    }
+
+    case "update_goal": {
+      const q = String(action.query || "").trim().toLowerCase();
+      const g = (store.state.goals || []).find((x) => x.title.toLowerCase().includes(q));
+      if (!g) return { executed: false };
+      store.updateGoalProgress(g.id, Number(action.progress) || Math.min(100, (g.progress || 0) + 10));
+      return {
+        executed: true,
+        emotion: "giggle",
+        summaryEn: `Updated "${g.title}" progress! 🚀`,
+        summarySi: `"${g.title}" ඉලක්කයේ ප්‍රගතිය යාවත්කාලීන කළා! 🚀`,
+      };
+    }
+
+    case "add_transaction": {
+      const txType = action.txType === "income" || action.typeKind === "income" ? "income" : "expense";
+      const amount = Number(action.amount);
+      if (!Number.isFinite(amount) || amount <= 0) return { executed: false };
+      const desc = String(action.desc || (txType === "income" ? "Income" : "Expense")).trim();
+      const ok = store.addTransaction({
+        type: txType,
+        amount,
+        desc,
+        category: action.category || (txType === "income" ? "Income" : "Other"),
+        date: action.date || today,
+      });
+      if (!ok) return { executed: false };
+      return {
+        executed: true,
+        emotion: "giggle",
+        summaryEn: `Logged ${txType} ${formatLKR(amount)} (${desc})! 💸`,
+        summarySi: `${formatLKR(amount)} (${desc}) ${txType === "income" ? "ආදායම" : "වියදම"} සටහන් කළා! 💸`,
+      };
+    }
+
+    case "add_reminder": {
+      const text = String(action.text || "").trim();
+      if (!text) return { executed: false };
+      const at = action.at || futureIsoInMinutes(action.inMinutes || 30);
+      const ok = store.addReminder({ text, at });
+      if (!ok) return { executed: false };
+      return {
+        executed: true,
+        emotion: "friendly",
+        summaryEn: `Reminder set: "${text}"! Luka will ring your phone right on time! 🔔`,
+        summarySi: `"${text}" මතක් කිරීම දැම්මා! වෙලාවටම ලූකා මතක් කරන්නම්! 🔔`,
+      };
+    }
+
+    case "add_journal": {
+      const entry = String(action.text || "").trim();
+      if (!entry) return { executed: false };
+      const prev = store.state.days[today]?.reflection || "";
+      const next = prev ? `${prev}\n${entry}` : entry;
+      store.setReflection(next, today);
+      return {
+        executed: true,
+        emotion: "comfort",
+        summaryEn: `Saved your thought safely in today's Journal! 💜`,
+        summarySi: `ඔයාගේ සටහන අද ඩයරියේ සුරැකුවා! 💜`,
+      };
+    }
+
+    case "add_timetable_row": {
+      const task = String(action.task || "").trim();
+      if (!task) return { executed: false };
+      store.startEditingRoutine();
+      store.addRoutineDraftRow(String(action.time || "08:00 AM"), task);
+      store.saveRoutineDraft();
+      return {
+        executed: true,
+        emotion: "giggle",
+        summaryEn: `Added "${task}" to your Daily Timetable! ⏰`,
+        summarySi: `"${task}" ඔයාගේ දෛනික කාලසටහනට එකතු කළා! ⏰`,
+      };
+    }
+
+    case "bring_carryover": {
+      const moved = store.bringCarryoverTasksToToday();
+      return {
+        executed: true,
+        emotion: "friendly",
+        summaryEn: moved > 0 ? `Pulled ${moved} carryover task(s) to today! 🐾` : "No unfinished carryover tasks left! ✨",
+        summarySi: moved > 0 ? `පෙර ඉතිරි වැඩ ${moved} ක් අදට ගෙනාවා! 🐾` : "ඉතිරි වැඩ කිසිවක් නැහැ! ✨",
+      };
+    }
+
+    case "navigate": {
+      const page = VALID_PAGES[String(action.page || "").toLowerCase()] || action.page;
+      if (!page) return { executed: false };
+      store.navigate(page);
+      return {
+        executed: true,
+        emotion: "friendly",
+        summaryEn: `Opened ${page} for you! 🐾`,
+        summarySi: `${page} පිටුව විවෘත කළා! 🐾`,
+      };
+    }
+
+    case "refresh_weather": {
+      store.loadWeather(true);
+      return {
+        executed: true,
+        emotion: "friendly",
+        summaryEn: "Checking live weather outside your window! 🌤️",
+        summarySi: "දැන් කාලගුණය පරීක්ෂා කරනවා! 🌤️",
+      };
+    }
+
+    case "sleep_luka": {
+      spiritCtrl?.setSleepMode?.(true);
+      return { executed: true, emotion: "sleeping", summaryEn: "Zzz… sweet dreams! 💤", summarySi: "සුභ රාත්‍රියක්… නිදාගන්නවා! 💤" };
+    }
+
+    case "wake_luka": {
+      spiritCtrl?.setSleepMode?.(false);
+      return { executed: true, emotion: "giggle", summaryEn: "Wide awake! 🐾", summarySi: "ඔන්න ඇහැරුණා! 🐾" };
+    }
+
+    case "undo": {
+      const ok = store.undoLastAction();
+      return {
+        executed: ok,
+        emotion: "friendly",
+        summaryEn: ok ? "Undid the last change! ↩" : "Nothing to undo right now!",
+        summarySi: ok ? "අවසන් වෙනස්කම ආපසු ගත්තා! ↩" : "ආපසු ගන්න දෙයක් නැහැ!",
+      };
+    }
+
+    default:
+      return { executed: false };
+  }
+}
+
+/**
+ * Proactive Activity & Mistake Watcher (APK Hidden Assistant):
+ * Inspects mutations & validation errors so Luka warns the user kindly if they made a mistake!
+ */
+export function inspectUserActivityIssue(prevSnapshot, nextState, ui, lang = "en") {
+  const si = lang === "si";
+  const today = ui?.today || formatDateKey(new Date());
+
+  // 1. Check newly added duplicate quick task today
+  const nextTasks = nextState.days?.[today]?.quickTasks || [];
+  if (prevSnapshot && typeof prevSnapshot.quickTasksToday === "number" && nextTasks.length > prevSnapshot.quickTasksToday) {
+    const latest = nextTasks[nextTasks.length - 1];
+    const dupes = nextTasks.filter(
+      (t) => t.text.trim().toLowerCase() === latest?.text?.trim().toLowerCase()
+    );
+    if (dupes.length > 1) {
+      return {
+        emotion: "giggle",
+        text: si
+          ? `හේයි! මගේ පූස් ඇස් දෙකට "${latest.text}" දෙපාරක් පේනවා — එකම වැඩේ දෙපාරක් දැම්මාද? 😼`
+          : `Wait— my silly cat eyes see double! You already added "${latest.text}" today — wanna delete one? 😼`,
+      };
+    }
+  }
+
+  // 2. Check newly added reminder accidentally set in the past
+  const nextRems = nextState.reminders || [];
+  if (prevSnapshot && typeof prevSnapshot.remCount === "number" && nextRems.length > prevSnapshot.remCount) {
+    const latest = nextRems[nextRems.length - 1];
+    const ms = new Date(latest?.at).getTime();
+    if (Number.isFinite(ms) && ms < Date.now() - 60000) {
+      return {
+        emotion: "bothering",
+        text: si
+          ? `හෝව් ටයිම් ට්‍රැවලර්! "${latest.text}" මතක් කිරීමේ වෙලාව දැනටමත් පහුවෙලා — ඒක Edit කරලා අලුත් වෙලාවක් දාන්න! ⏰`
+          : `Whoa time-traveler! "${latest.text}" is set in the past — tap Edit to pick a future time! ⏰`,
+      };
+    }
+  }
+
+  // 3. Check newly added goal with an already-past deadline
+  const nextGoals = nextState.goals || [];
+  if (prevSnapshot && typeof prevSnapshot.goalCount === "number" && nextGoals.length > prevSnapshot.goalCount) {
+    const latest = nextGoals[nextGoals.length - 1];
+    if (latest?.deadline && diffDays(today, latest.deadline) < 0) {
+      return {
+        emotion: "bothering",
+        text: si
+          ? `පොඩ්ඩක් බලන්න! "${latest.title}" ඉලක්කයේ අවසන් දිනය අතීතයේ දවසක් — අනාගත දිනයක් දාගන්න! 🎯`
+          : `Psst… "${latest.title}" has a deadline already in the past! Tap Edit to pick a future 2027 date! 🎯`,
+      };
+    }
+  }
+
+  // 4. Check newly added huge LKR expense (> Rs. 25,000 in one entry -> warn against accidental extra zero!)
+  const nextTxs = nextState.transactions || [];
+  if (prevSnapshot && typeof prevSnapshot.txCount === "number" && nextTxs.length > prevSnapshot.txCount) {
+    const latest = nextTxs[nextTxs.length - 1];
+    if (latest?.type === "expense" && Number(latest.amount) >= 25000) {
+      return {
+        emotion: "bothering",
+        text: si
+          ? `අම්මෝ! ${formatLKR(latest.amount)} ක් ලොකු වියදමක්නේ — අමතර බිංදුවක් වැරදිලා වැදුණද කියලා පොඩ්ඩක් බලන්න! 💸👀`
+          : `WHOA!! ${formatLKR(latest.amount)} in one go — double-check you didn't type an extra zero by mistake! 💸👀`,
+      };
+    }
+  }
+
+  // 5. Check duplicate time slots in Daily Timetable right after saving
+  const routine = nextState.routine || [];
+  if (prevSnapshot && typeof prevSnapshot.routineCount === "number" && routine.length > 1 && routine.length !== prevSnapshot.routineCount) {
+    const seen = new Set();
+    for (const r of routine) {
+      const t = String(r.time || "").trim().toLowerCase();
+      if (!t) continue;
+      if (seen.has(t)) {
+        return {
+          emotion: "giggle",
+          text: si
+            ? `හිහී! එකම වෙලාවට (${r.time}) වැඩ දෙකක් දාලා — පූසෙකුටවත් එකපාර තැන් දෙකක ඉන්න බැහැ! 🐾`
+            : `Hehe two timetable blocks at the exact same time (${r.time})? Even a witch cat can't clone you! 🐾`,
+        };
+      }
+      seen.add(t);
+    }
+  }
+
+  return null;
+}
+
+export function formatMistakeCoachReply(errorMsg, lang = "en") {
+  const clean = String(errorMsg || "").trim();
+  if (!clean) return null;
+  if (lang === "si" || detectUserLanguage(clean) === "si") {
+    return `පොඩ්ඩක් වැරදුණා වගේ! ${clean} — කලබල වෙන්න එපා, ආයෙත් හරියට දාමු! 🐾`;
+  }
+  return `Oops, tiny hiccup! ${clean} — no stress, Luka's got your back! 🐾`;
+}

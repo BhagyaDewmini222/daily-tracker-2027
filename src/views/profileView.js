@@ -12,6 +12,13 @@ import {
   setApkNvidiaAiEnabled,
   setSavedApkNvidiaKey,
 } from "../services/lukaNvidiaAi.js";
+import {
+  getVoiceInputLang,
+  isLukaVoiceOutputEnabled,
+  setLukaVoiceOutputEnabled,
+  setVoiceInputLang,
+  speakLukaCatVoice,
+} from "../services/lukaVoice.js";
 import { isNativeAndroidApk } from "../services/nativeAndroid.js";
 import {
   fireBrowserNotification,
@@ -254,8 +261,8 @@ export function renderProfileView(container, store) {
             <div class="card-head-left">
               <span class="card-icon-badge">${icon("Sparkle", 17)}</span>
               <div>
-                <h2 class="card-title">Luka NVIDIA AI Brain (Android App Only)</h2>
-                <p class="card-sub">Supercharges Luka with Llama 3.3 70B inside the Android APK · Auto-falls back offline</p>
+                <h2 class="card-title">Luka Hidden AI Assistant (Android App Only)</h2>
+                <p class="card-sub">Powered by Qwen 4 35B + Gemma 3 (English &amp; සිංහල) · Voice Commands · Cute Cat Voice · 5m Beast Timer</p>
               </div>
             </div>
             <span class="badge ${isLukaNvidiaAiReady() ? "badge-ok" : ""}">
@@ -266,8 +273,19 @@ export function renderProfileView(container, store) {
           <div class="stack-sm">
             <label class="task-row" style="cursor:pointer;padding:8px 11px">
               <input type="checkbox" id="apkAiEnabledToggle" ${isApkNvidiaAiEnabled() ? "checked" : ""}>
-              <span class="small">Enable NVIDIA AI intelligence for Luka (Android APK only)</span>
+              <span class="small">Enable NVIDIA AI intelligence &amp; app voice control</span>
             </label>
+            <label class="task-row" style="cursor:pointer;padding:8px 11px">
+              <input type="checkbox" id="apkCatVoiceToggle" ${isLukaVoiceOutputEnabled() ? "checked" : ""}>
+              <span class="small">Cute AI Cat Voice output (speaks English &amp; සිංහල aloud)</span>
+            </label>
+            <div class="actions" style="gap:8px">
+              <select id="apkVoiceLangSelect" class="field" style="flex:1;min-height:38px" aria-label="Voice input language">
+                <option value="en-US" ${getVoiceInputLang() === "en-US" ? "selected" : ""}>Voice Mic: English (en-US)</option>
+                <option value="si-LK" ${getVoiceInputLang() === "si-LK" ? "selected" : ""}>Voice Mic: සිංහල (si-LK)</option>
+              </select>
+              <button type="button" class="btn small" id="testCatVoiceBtn">🔊 Test Cat Voice</button>
+            </div>
             <div class="actions" style="gap:8px">
               <input id="apkNvidiaKeyInput" class="field" style="flex:1" type="password" placeholder="${
                 getSavedApkNvidiaKey() ? "Built-in or saved NVIDIA key active (enter to override)…" : "Optional: paste your nvapi-... key (stored only on this phone)"
@@ -432,6 +450,26 @@ export function renderProfileView(container, store) {
     setApkNvidiaAiEnabled(Boolean(e.target.checked));
     store.notifyToast(e.target.checked ? "Luka NVIDIA AI enabled ✓" : "Switched Luka to Local Brain");
     store.emit();
+  });
+
+  container.querySelector("#apkCatVoiceToggle")?.addEventListener("change", (e) => {
+    setLukaVoiceOutputEnabled(Boolean(e.target.checked));
+    store.notifyToast(e.target.checked ? "Luka cute cat voice enabled 🔊" : "Luka cat voice muted 🔇");
+  });
+
+  container.querySelector("#apkVoiceLangSelect")?.addEventListener("change", (e) => {
+    setVoiceInputLang(e.target.value);
+    store.notifyToast(e.target.value === "si-LK" ? "Voice mic set to සිංහල 🎤" : "Voice mic set to English 🎤");
+  });
+
+  container.querySelector("#testCatVoiceBtn")?.addEventListener("click", () => {
+    const isSi = getVoiceInputLang() === "si-LK";
+    speakLukaCatVoice(
+      isSi
+        ? "මියාව්! මම ලූකා — ඔයාගේ 2027 දවස සුපිරියටම කරන්න මම උදව් කරන්නම්!"
+        : "Meow! I'm Luka, your cheeky little witch-cat assistant — ready to slay 2027 together!",
+      { force: true, lang: isSi ? "si" : "en" }
+    );
   });
 
   container.querySelector("#saveApkNvidiaKeyBtn")?.addEventListener("click", () => {
