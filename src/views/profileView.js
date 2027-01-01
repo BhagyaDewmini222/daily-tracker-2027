@@ -4,6 +4,16 @@
 
 import { MAX_BACKUP_BYTES } from "../domain/schema.js";
 import {
+  askLukaSmart,
+  clearLukaAiHistory,
+  getSavedApkNvidiaKey,
+  isApkNvidiaAiEnabled,
+  isLukaNvidiaAiReady,
+  setApkNvidiaAiEnabled,
+  setSavedApkNvidiaKey,
+} from "../services/lukaNvidiaAi.js";
+import { isNativeAndroidApk } from "../services/nativeAndroid.js";
+import {
   fireBrowserNotification,
   getBackgroundNotificationCapabilities,
   getNotificationPermission,
@@ -236,6 +246,41 @@ export function renderProfileView(container, store) {
           }
         </article>
 
+        ${
+          isNativeAndroidApk()
+            ? `
+        <article class="card span-12">
+          <div class="card-head">
+            <div class="card-head-left">
+              <span class="card-icon-badge">${icon("Sparkle", 17)}</span>
+              <div>
+                <h2 class="card-title">Luka NVIDIA AI Brain (Android App Only)</h2>
+                <p class="card-sub">Supercharges Luka with Llama 3.3 70B inside the Android APK · Auto-falls back offline</p>
+              </div>
+            </div>
+            <span class="badge ${isLukaNvidiaAiReady() ? "badge-ok" : ""}">
+              ${isLukaNvidiaAiReady() ? "NVIDIA AI Active ✓" : "Local Brain Mode"}
+            </span>
+          </div>
+
+          <div class="stack-sm">
+            <label class="task-row" style="cursor:pointer;padding:8px 11px">
+              <input type="checkbox" id="apkAiEnabledToggle" ${isApkNvidiaAiEnabled() ? "checked" : ""}>
+              <span class="small">Enable NVIDIA AI intelligence for Luka (Android APK only)</span>
+            </label>
+            <div class="actions" style="gap:8px">
+              <input id="apkNvidiaKeyInput" class="field" style="flex:1" type="password" placeholder="${
+                getSavedApkNvidiaKey() ? "Built-in or saved NVIDIA key active (enter to override)…" : "Optional: paste your nvapi-... key (stored only on this phone)"
+              }" autocomplete="off">
+              <button type="button" class="btn small primary" id="saveApkNvidiaKeyBtn">Save Key</button>
+              <button type="button" class="btn small" id="testApkNvidiaBtn">Test Luka AI</button>
+            </div>
+            <div id="apkAiTestResult" class="xs muted" style="min-height:16px"></div>
+          </div>
+        </article>`
+            : ""
+        }
+
         <article class="card span-12">
           <div class="row wrap">
             <div class="card-head-left">
@@ -380,6 +425,37 @@ export function renderProfileView(container, store) {
 
   container.querySelector("#openPermWizardBtn")?.addEventListener("click", () => {
     store.openPermissionWizard?.();
+  });
+
+  // APK-Only NVIDIA AI controls (never mounted on public web site!)
+  container.querySelector("#apkAiEnabledToggle")?.addEventListener("change", (e) => {
+    setApkNvidiaAiEnabled(Boolean(e.target.checked));
+    store.notifyToast(e.target.checked ? "Luka NVIDIA AI enabled ✓" : "Switched Luka to Local Brain");
+    store.emit();
+  });
+
+  container.querySelector("#saveApkNvidiaKeyBtn")?.addEventListener("click", () => {
+    const val = (container.querySelector("#apkNvidiaKeyInput")?.value || "").trim();
+    if (val && !val.startsWith("nvapi-")) {
+      store.notifyToast("NVIDIA API keys start with 'nvapi-'", { tone: "error" });
+      return;
+    }
+    setSavedApkNvidiaKey(val);
+    clearLukaAiHistory();
+    store.notifyToast(val ? "Device NVIDIA key saved locally ✓" : "Cleared custom override key");
+    store.emit();
+  });
+
+  container.querySelector("#testApkNvidiaBtn")?.addEventListener("click", async () => {
+    const out = container.querySelector("#apkAiTestResult");
+    if (out) out.textContent = "Waking Luka's NVIDIA AI brain…";
+    const res = await askLukaSmart("Say hello and give me 1 quick motivational tip for today!", store.state, store.ui);
+    if (out) {
+      out.textContent =
+        res.poweredBy === "nvidia-ai"
+          ? `✓ NVIDIA AI (${res.model}): ${res.reply}`
+          : `Local Brain fallback: ${res.reply}`;
+    }
   });
 
   const setAuthMsg = (msg, ok = false) => {

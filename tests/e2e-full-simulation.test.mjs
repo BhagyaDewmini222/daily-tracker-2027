@@ -37,6 +37,15 @@ import {
   hasCompletedPermissionOnboarding,
   markPermissionOnboardingDone,
 } from "../src/views/permissionOnboarding.js";
+import {
+  askLukaSmart,
+  buildLukaAiSystemPrompt,
+  clearLukaAiHistory,
+  isLukaNvidiaAiReady,
+  NVIDIA_CHAT_URL,
+  setSavedApkNvidiaKey,
+} from "../src/services/lukaNvidiaAi.js";
+import { APK_AI_CONFIG } from "../src/services/apkRuntimeConfig.js";
 import { renderHomeView } from "../src/views/homeView.js";
 import { renderCalendarView } from "../src/views/calendarView.js";
 import { renderProgressView } from "../src/views/progressView.js";
@@ -683,4 +692,71 @@ test("E2E 8: Bulletproof Mobile Weather Fallback, Android Location Permissions, 
   assert.equal(hasCompletedPermissionOnboarding(), false);
   markPermissionOnboardingDone();
   assert.equal(hasCompletedPermissionOnboarding(), true);
+});
+
+test("E2E 9: APK-Only NVIDIA AI Brain (Zero Key in Repo, Zero Website Calls, CapacitorHttp + Offline Fallback)", async () => {
+  globalThis.localStorage = createMemoryStorage();
+  clearLukaAiHistory();
+  const store = seedRealistic2027Workspace();
+
+  // 1. Committed repo config MUST NEVER contain any API key!
+  assert.equal(APK_AI_CONFIG.nvidiaApiKey, "");
+
+  // 2. Public Web Site mode (not native APK): NVIDIA AI is strictly disabled even if a key is in localStorage!
+  setSavedApkNvidiaKey("nvapi-test-key-0123456789abcdef0123456789");
+  assert.equal(isLukaNvidiaAiReady(null), false);
+  const webRes = await askLukaSmart("how am i doing?", store.state, store.ui, { win: null });
+  assert.equal(webRes.poweredBy, "local");
+
+  // 3. Standalone Android APK mode: invokes native CapacitorHttp.post -> NVIDIA NIM with live user context!
+  let capturedReq = null;
+  const mockApkWin = {
+    Capacitor: {
+      isNativePlatform: () => true,
+      Plugins: {
+        CapacitorHttp: {
+          post: async (req) => {
+            capturedReq = req;
+            return {
+              status: 200,
+              data: {
+                choices: [{ message: { content: "Meow Nima! Crush your next block and sip water — Luka is cheering! 🐾✨" } }],
+              },
+            };
+          },
+        },
+      },
+    },
+  };
+
+  assert.equal(isLukaNvidiaAiReady(mockApkWin), true);
+  const sysPrompt = buildLukaAiSystemPrompt(store.state, store.ui, new Date(2027, 0, 10, 15, 0));
+  assert.ok(sysPrompt.includes("Nima"));
+  assert.ok(sysPrompt.includes("LKR"));
+
+  const apkRes = await askLukaSmart("motivate me for chemistry", store.state, store.ui, { win: mockApkWin });
+  assert.equal(apkRes.poweredBy, "nvidia-ai");
+  assert.equal(capturedReq.url, NVIDIA_CHAT_URL);
+  assert.match(capturedReq.headers.Authorization, /^Bearer nvapi-/);
+  assert.match(apkRes.reply, /Luka is cheering/i);
+
+  // 4. Graceful offline/API failure fallback -> automatically drops to Luka's local brain with zero crash!
+  const failingApkWin = {
+    Capacitor: {
+      isNativePlatform: () => true,
+      Plugins: {
+        CapacitorHttp: {
+          post: async () => ({ status: 503, data: {} }),
+        },
+      },
+    },
+  };
+  const fallbackRes = await askLukaSmart("check my lkr budget", store.state, store.ui, { win: failingApkWin });
+  assert.equal(fallbackRes.poweredBy, "local");
+  assert.match(fallbackRes.reply, /37,000/);
+
+  // 5. GitHub Actions workflow injects NVIDIA_API_KEY ONLY into private Actions Artifact, never public Release!
+  const wf = fs.readFileSync(path.join(ROOT, ".github/workflows/build-apk.yml"), "utf8");
+  assert.ok(wf.includes("NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}"));
+  assert.ok(wf.includes("MY-2027-WitchCat-AI-APK"));
 });

@@ -21,6 +21,11 @@ import {
   generateLukaIdleThought,
   generateLukaPetResponse,
 } from "../domain/minaBrain.js";
+import {
+  askLukaSmart,
+  generateLukaAiIdleThought,
+  isLukaNvidiaAiReady,
+} from "../services/lukaNvidiaAi.js";
 import { esc } from "../utils/format.js";
 import { decorateSpookyBranches } from "./branchBorders.js";
 import { icon } from "./icons.js";
@@ -489,6 +494,7 @@ export class BlackCatSpirit {
     this.open = false;
     this.oracleResult = null;
     this.chatReply = null;
+    this.chatThinking = false;
 
     // Velocity-eased real-cat roaming & 10-second catch state
     this.currentX = 40;
@@ -1101,7 +1107,7 @@ export class BlackCatSpirit {
     this.idleTimer = setTimeout(() => this.onUserIdleFor4Sec(), delay);
   }
 
-  onUserIdleFor4Sec() {
+  async onUserIdleFor4Sec() {
     if (
       this.beastMode ||
       this.isSleeping() ||
@@ -1119,7 +1125,16 @@ export class BlackCatSpirit {
       return;
     }
 
-    const thought = generateLukaIdleThought(this.store.state, this.store.ui, this.memory, new Date());
+    // Inside Android APK with NVIDIA AI enabled: periodically generate a fresh AI thought!
+    let thought = null;
+    if (isLukaNvidiaAiReady() && this.memory.turnCount % 3 === 1) {
+      thought = await generateLukaAiIdleThought(this.store.state, this.store.ui);
+    }
+    if (!thought) {
+      thought = generateLukaIdleThought(this.store.state, this.store.ui, this.memory, new Date());
+    }
+    if (this.beastMode || this.isSleeping() || this.open || this.pointerDown) return;
+
     if (thought.id) {
       this.memory.recentIds.push(thought.id);
       if (this.memory.recentIds.length > 10) this.memory.recentIds.shift();
@@ -1129,7 +1144,7 @@ export class BlackCatSpirit {
     if (thought.emotion) this.setEmotion(thought.emotion, 5500);
     this.speak(thought.text, {
       decision: thought.decision || null,
-      duration: 6000,
+      duration: 6500,
       trackIgnore: true,
     });
   }
@@ -1731,6 +1746,7 @@ export class BlackCatSpirit {
         <div class="actions" style="gap:6px">
           ${icon("Sparkle", 15)}
           <strong>Luka</strong>
+          ${isLukaNvidiaAiReady() ? `<span class="badge badge-ok" title="NVIDIA AI Brain Active">AI</span>` : ""}
           <span class="badge tabular" title="Luka's affection">♥ ${affection}</span>
         </div>
         <div class="actions" style="gap:4px">
@@ -1745,14 +1761,21 @@ export class BlackCatSpirit {
       </div>
 
       <form id="askLukaForm" class="actions" style="margin-bottom:10px;gap:6px">
-        <input id="askLukaInput" class="field" style="flex:1;min-height:36px;padding:6px 10px" placeholder="Ask Luka (score, next task, budget, joke)…" maxlength="160">
-        <button type="submit" class="btn small primary">Ask</button>
+        <input id="askLukaInput" class="field" style="flex:1;min-height:36px;padding:6px 10px" placeholder="Ask Luka anything (plan, mood, budget, advice)…" maxlength="200" ${this.chatThinking ? "disabled" : ""}>
+        <button type="submit" class="btn small primary" ${this.chatThinking ? "disabled" : ""}>${this.chatThinking ? "…" : "Ask"}</button>
       </form>
 
       ${
-        this.chatReply
+        this.chatThinking
           ? `<div class="inner-tile" style="margin-bottom:10px;border-color:var(--orchid-400)">
-              <div class="xs text-accent" style="font-weight:700">✦ Luka says:</div>
+              <div class="xs text-accent" style="font-weight:700">✦ Luka is thinking… ✨</div>
+            </div>`
+          : this.chatReply
+          ? `<div class="inner-tile" style="margin-bottom:10px;border-color:var(--orchid-400)">
+              <div class="row" style="gap:6px">
+                <div class="xs text-accent" style="font-weight:700">✦ Luka says:</div>
+                ${this.chatReply.poweredBy === "nvidia-ai" ? `<span class="xs text-ok" style="font-weight:700">NVIDIA AI</span>` : ""}
+              </div>
               <div class="xs" style="margin-top:3px;line-height:1.45">${esc(this.chatReply.reply)}</div>
               ${
                 this.chatReply.decision
@@ -1804,10 +1827,19 @@ export class BlackCatSpirit {
       this.setSleepMode(next);
       this.setOpen(false);
     });
-    this.popoverEl.querySelector("#askLukaForm")?.addEventListener("submit", (e) => {
+    this.popoverEl.querySelector("#askLukaForm")?.addEventListener("submit", async (e) => {
       e.preventDefault();
       const inp = this.popoverEl.querySelector("#askLukaInput");
-      this.chatReply = askLukaBrain(inp?.value || "", this.store.state, this.store.ui);
+      const q = (inp?.value || "").trim();
+      if (isLukaNvidiaAiReady()) {
+        this.chatThinking = true;
+        this.renderPopover();
+        this.positionPopover();
+        this.chatReply = await askLukaSmart(q, this.store.state, this.store.ui);
+        this.chatThinking = false;
+      } else {
+        this.chatReply = askLukaBrain(q, this.store.state, this.store.ui);
+      }
       this.setEmotion("giggle", 3000);
       this.celebrate();
       this.renderPopover();

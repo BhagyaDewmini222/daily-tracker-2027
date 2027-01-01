@@ -35,29 +35,30 @@ jobs:
       - name: Run automated verification tests
         run: npm test
 
-      - name: Sync web app bundle into Android project
+      # 1. Build clean PUBLIC APK (ZERO personal API key embedded -> safe for public GitHub Releases!)
+      - name: Sync clean public web bundle into Android project
         run: npm run cap:sync
 
-      - name: Compile lightweight Android APK
+      - name: Compile public lightweight Android APK
         working-directory: android
         run: |
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon
 
-      - name: Package & report APK size
+      - name: Package public APK
         run: |
           mkdir -p dist-apk
           cp android/app/build/outputs/apk/debug/app-debug.apk dist-apk/MY-2027-WitchCat.apk
           ls -lh dist-apk/MY-2027-WitchCat.apk
 
-      - name: Upload APK as GitHub Actions Artifact
+      - name: Upload Public APK as Artifact
         uses: actions/upload-artifact@v4
         with:
           name: MY-2027-WitchCat-APK
           path: dist-apk/MY-2027-WitchCat.apk
           retention-days: 90
 
-      - name: Publish direct download on GitHub Release (latest-apk)
+      - name: Publish clean Public APK on GitHub Release (latest-apk)
         if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         uses: softprops/action-gh-release@v2
         with:
@@ -67,9 +68,29 @@ jobs:
             Standalone lightweight Android APK for **MY 2027 • Witch's Black Cat Dashboard**.
             - Works on Android 7+ without needing Google Chrome installed
             - 100% offline bundled (~3–5 MB)
-            - Native Android background alarm notifications (fires even when app is closed)
+            - Native Android background alarm notifications + GPS weather
             - Firebase Cloud Sync + Luka Black Cat Spirit + Witch Tree Branch UI
 
             Tap **MY-2027-WitchCat.apk** below on your Android phone to download and install!
           files: dist-apk/MY-2027-WitchCat.apk
           make_latest: true
+
+      # 2. Build PRIVATE NVIDIA-AI APK (injects GitHub Secret NVIDIA_API_KEY ONLY into Actions Artifact!)
+      - name: Sync NVIDIA AI Android bundle (Secret injected ONLY into private artifact APK)
+        if: ${{ secrets.NVIDIA_API_KEY != '' }}
+        env:
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+        run: npm run cap:sync
+
+      - name: Compile private NVIDIA AI Android APK
+        if: ${{ secrets.NVIDIA_API_KEY != '' }}
+        working-directory: android
+        run: ./gradlew assembleDebug --no-daemon
+
+      - name: Upload Private NVIDIA AI APK Artifact (owner download only)
+        if: ${{ secrets.NVIDIA_API_KEY != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: MY-2027-WitchCat-AI-APK
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 90

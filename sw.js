@@ -9,7 +9,7 @@
  *     actions (`Mark Done`, `+1h Snooze`, `+1 Glass`, `Open App`) to launch or focus the PWA.
  */
 
-const CACHE_NAME = "my2027-shell-v14";
+const CACHE_NAME = "my2027-shell-v15";
 const FONT_CACHE = "my2027-fonts-v1";
 const IDB_NAME = "my2027_notif_db";
 const IDB_STORE = "kv";
@@ -30,7 +30,9 @@ const APP_SHELL = [
   "./src/domain/minaBrain.js",
   "./src/domain/schema.js",
   "./src/domain/templates.js",
+  "./src/services/apkRuntimeConfig.js",
   "./src/services/firebaseSync.js",
+  "./src/services/lukaNvidiaAi.js",
   "./src/services/nativeAndroid.js",
   "./src/services/notifications.js",
   "./src/services/pwa.js",
@@ -481,6 +483,7 @@ self.addEventListener("fetch", (event) => {
     url.hostname.includes("firebaseio.com") ||
     url.hostname.includes("open-meteo.com") ||
     url.hostname.includes("ipwho.is") ||
+    url.hostname.includes("integrate.api.nvidia.com") ||
     (url.hostname.includes("gstatic.com") && url.pathname.includes("/firebasejs/"))
   ) {
     return;

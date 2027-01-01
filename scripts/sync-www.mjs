@@ -46,6 +46,18 @@ for (const item of INCLUDE) {
   }
 }
 
+// Inject optional NVIDIA_API_KEY ONLY into the Android APK staging bundle (`www/`),
+// NEVER touching `src/` or Git!
+const injectedNvidiaKey = String(process.env.NVIDIA_API_KEY || "").trim();
+const cfgOutPath = path.join(OUT, "src", "services", "apkRuntimeConfig.js");
+fs.writeFileSync(
+  cfgOutPath,
+  `export const APK_AI_CONFIG = {\n  nvidiaApiKey: ${JSON.stringify(injectedNvidiaKey)},\n  model: "meta/llama-3.3-70b-instruct",\n  fallbackModel: "meta/llama-3.1-8b-instruct",\n};\n`,
+  "utf8"
+);
+
 console.log(
-  `Synced ${fileCount} production web files (${(totalBytes / 1024).toFixed(1)} KB) -> www/`
+  `Synced ${fileCount} production web files (${(totalBytes / 1024).toFixed(1)} KB) -> www/ (APK NVIDIA AI key: ${
+    injectedNvidiaKey ? "injected" : "not set"
+  })`
 );
