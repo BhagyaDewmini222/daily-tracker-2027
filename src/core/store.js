@@ -857,7 +857,7 @@ export class AppStore {
       this.state.profile.mina = { muted: false, affection: 3 };
     }
     this.state.profile.mina.muted = Boolean(muted);
-    this.commit(muted ? "Mina is resting quietly 🌙" : "Mina is awake and chatting! 🐾", { silent: true });
+    this.commit(muted ? "Mina curled up to sleep 💤" : "Mina woke up and stretched! 🐾", { silent: true });
   }
 
   toggleReminderDone(reminderId) {

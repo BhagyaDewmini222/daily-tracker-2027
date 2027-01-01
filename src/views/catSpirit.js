@@ -45,6 +45,10 @@ export function classifyMinaGesture({ elapsedMs, moveDistPx, isSecondTapWithinWi
   return "catch-tap";
 }
 
+export function isMinaSleepingState(state) {
+  return Boolean(state?.profile?.mina?.muted);
+}
+
 /**
  * Pure Beast Mode progression calculator (unit-testable in Node!).
  */
@@ -375,6 +379,16 @@ function renderMinaSvg() {
       <!-- Ethereal Glow Halo -->
       <circle cx="40" cy="42" r="34" fill="url(#spiritAura)" class="spirit-halo"/>
 
+      <!-- Cozy Moonbeam Sleep Cushion & Floating Zzz (only visible while Sleeping!) -->
+      <g class="mina-sleep-pillow">
+        <ellipse cx="40" cy="65" rx="22" ry="6" fill="#2e1065" fill-opacity="0.72" stroke="#a855f7" stroke-opacity="0.55" stroke-width="1"/>
+      </g>
+      <g class="mina-sleep-zzz">
+        <text class="zzz-1" x="54" y="24" fill="#d8b4fe" font-size="9" font-weight="800" font-family="sans-serif">z</text>
+        <text class="zzz-2" x="61" y="16" fill="#c084fc" font-size="11" font-weight="800" font-family="sans-serif">Z</text>
+        <text class="zzz-3" x="68" y="9" fill="#fbbf24" font-size="8.5" font-weight="800" font-family="sans-serif">z</text>
+      </g>
+
       <!-- Wild Beast Shadow-Flame Mane (only visible in Beast Mode!) -->
       <g class="mina-beast-flames">
         <circle cx="40" cy="42" r="37" fill="url(#beastAura)"/>
@@ -466,6 +480,12 @@ function renderMinaSvg() {
           <path d="M46 43.2 L44.4 47.4 L42.7 43.6 Z" fill="#ffffff"/>
         </g>
 
+        <!-- Emotion 7: Peaceful Closed Sleeping Eyelids (u u) -->
+        <g class="spirit-eyes-sleep">
+          <path d="M29.8 36.5q3.7 3.8 7.4 0M42.8 36.5q3.7 3.8 7.4 0" fill="none" stroke="#d8b4fe" stroke-width="2.1" stroke-linecap="round"/>
+          <path d="M30.5 38.2l-1.2 1.2M49.5 38.2l1.2 1.2" stroke="#c084fc" stroke-width="1.2" stroke-linecap="round"/>
+        </g>
+
         <!-- Orchid Nose & Crescent Collar Charm -->
         <path d="M38.6 41.2h2.8L40 42.8Z" fill="#e879f9"/>
         <path d="M32 47.5c5 2 11 2 16 0" stroke="#9333ea" stroke-width="1.8" stroke-linecap="round"/>
@@ -547,11 +567,15 @@ export class BlackCatSpirit {
   }
 
   isMuted() {
-    return Boolean(this.store.state.profile?.mina?.muted);
+    return isMinaSleepingState(this.store.state);
+  }
+
+  isSleeping() {
+    return this.isMuted();
   }
 
   isCaughtNow(now = Date.now()) {
-    return this.open || this.pointerDown || now < this.caughtUntil;
+    return this.open || this.pointerDown || this.isSleeping() || now < this.caughtUntil;
   }
 
   markMinaTouched() {
@@ -593,6 +617,9 @@ export class BlackCatSpirit {
 
     this.captureSnapshot();
     this.bindInteractions();
+    if (this.isSleeping()) {
+      this.setEmotion("sleeping", 0);
+    }
     this.updatePositionTransform();
     this.startRealCatLoop();
     this.startBeastWatchdog();
@@ -616,7 +643,8 @@ export class BlackCatSpirit {
         "mina-comfort",
         "mina-bothering",
         "mina-grabbed",
-        "mina-beast"
+        "mina-beast",
+        "mina-sleeping"
       );
       if (
         nextEmotion === "purring" ||
@@ -624,7 +652,8 @@ export class BlackCatSpirit {
         nextEmotion === "comfort" ||
         nextEmotion === "bothering" ||
         nextEmotion === "grabbed" ||
-        nextEmotion === "beast"
+        nextEmotion === "beast" ||
+        nextEmotion === "sleeping"
       ) {
         this.dockEl.classList.add(`mina-${nextEmotion}`);
       }
@@ -632,9 +661,34 @@ export class BlackCatSpirit {
     if (revertAfterMs > 0) {
       this.emotionTimer = setTimeout(() => {
         if (this.emotion === nextEmotion && !this.beastMode) {
-          this.setEmotion("friendly", 0);
+          this.setEmotion(this.isSleeping() ? "sleeping" : "friendly", 0);
         }
       }, revertAfterMs);
+    }
+  }
+
+  setSleepMode(sleep) {
+    const next = Boolean(sleep);
+    if (next && this.beastMode) {
+      this.calmBeast();
+    }
+    this.store.setMinaMuted(next);
+    if (next) {
+      this.isMovingToWaypoint = false;
+      this.ignoredCount = 0;
+      this.markMinaTouched();
+      this.hideSpeech();
+      this.dockEl?.classList.remove("mina-roaming", "mina-caught");
+      this.setEmotion("sleeping", 0);
+    } else {
+      this.markMinaTouched();
+      this.catchMina();
+      this.setEmotion("giggle", 3200);
+      this.celebrate();
+      this.speak("*big cat stretch* Good morning, bestie! Mina's awake and ready to slay! 🐾✨", {
+        duration: 4800,
+        trackIgnore: false,
+      });
     }
   }
 
@@ -1090,6 +1144,20 @@ export class BlackCatSpirit {
       return;
     }
 
+    // If Mina is curled up sleeping, gentle pet gives a cozy purr without waking her!
+    if (this.isSleeping()) {
+      this.markMinaTouched();
+      this.spawnHearts();
+      if (!quietBurst) {
+        this.speak("Zzz… mrrp~ 💜 (double-tap Mina → Wake to wake me up!)", {
+          duration: 3200,
+          trackIgnore: false,
+          forceWhileSleeping: true,
+        });
+      }
+      return;
+    }
+
     this.catchMina();
     const wasBothering = this.emotion === "bothering";
     this.ignoredCount = 0;
@@ -1240,8 +1308,13 @@ export class BlackCatSpirit {
 
       if (this.moveUnlocked) {
         this.moveUnlocked = false;
-        this.setEmotion("friendly", 0);
-        this.speak("Comfy spot! I'll chill right here for 10 seconds! 🐾", { duration: 3500, trackIgnore: false });
+        this.setEmotion(this.isSleeping() ? "sleeping" : "friendly", 0);
+        this.speak(
+          this.isSleeping()
+            ? "Zzz… cozy new spot to nap! 🌙"
+            : "Comfy spot! I'll chill right here for 10 seconds! 🐾",
+          { duration: 3200, trackIgnore: false, forceWhileSleeping: this.isSleeping() }
+        );
         return;
       }
 
@@ -1264,7 +1337,13 @@ export class BlackCatSpirit {
         clearTimeout(this.singleTapHintTimer);
         this.singleTapHintTimer = setTimeout(() => {
           if (this.open || this.pointerDown || this.beastMode) return;
-          if (this.emotion === "bothering") {
+          if (this.isSleeping()) {
+            this.speak("Zzz… Mina is sleeping peacefully! Double-tap → Wake anytime. 💤", {
+              duration: 3600,
+              trackIgnore: false,
+              forceWhileSleeping: true,
+            });
+          } else if (this.emotion === "bothering") {
             this.petMina();
           } else {
             this.setEmotion("giggle", 3000);
@@ -1430,8 +1509,8 @@ export class BlackCatSpirit {
 
   /* --------------------------- Speech Bubble UI --------------------------- */
 
-  speak(text, { decision = null, showPetCta = false, duration = 6000, trackIgnore = false } = {}) {
-    if (!this.speechEl || this.isMuted() || this.open) return;
+  speak(text, { decision = null, showPetCta = false, duration = 6000, trackIgnore = false, forceWhileSleeping = false } = {}) {
+    if (!this.speechEl || (this.isSleeping() && !forceWhileSleeping) || this.open) return;
     this.activeSpeechDecision = decision;
     this.speechVisible = true;
     this.speechInteracted = false;
@@ -1447,11 +1526,13 @@ export class BlackCatSpirit {
 
     const titleLabel = this.beastMode
       ? "🔥 WILD BEAST MINA!!"
-      : this.emotion === "bothering"
-        ? "😼 Mina wants pets!"
-        : this.emotion === "purring"
-          ? "💜 Mina (purring)"
-          : "✦ Mina";
+      : this.isSleeping()
+        ? "💤 Mina (sleeping)"
+        : this.emotion === "bothering"
+          ? "😼 Mina wants pets!"
+          : this.emotion === "purring"
+            ? "💜 Mina (purring)"
+            : "✦ Mina";
 
     this.speechEl.innerHTML = `
       <div class="spirit-speech-top">
@@ -1544,14 +1625,15 @@ export class BlackCatSpirit {
       this.catchMina();
       this.hideSpeech();
       this.ignoredCount = 0;
-      if (!this.beastMode) this.setEmotion("friendly", 0);
+      if (!this.beastMode && !this.isSleeping()) this.setEmotion("friendly", 0);
       this.oracleResult = null;
       this.renderPopover();
       this.popoverEl.classList.remove("hidden");
       this.positionPopover();
     } else {
       this.popoverEl.classList.add("hidden");
-      if (!this.beastMode) this.catchMina();
+      if (this.isSleeping()) this.setEmotion("sleeping", 0);
+      else if (!this.beastMode) this.catchMina();
       this.armIdleTimer(IDLE_TALK_MS);
     }
   }
@@ -1643,7 +1725,7 @@ export class BlackCatSpirit {
         </div>
         <div class="actions" style="gap:4px">
           <button type="button" class="btn small" data-spirit-pet>🐾 Pet</button>
-          <button type="button" class="btn small ghost" data-spirit-mute>${muted ? "Wake" : "Quiet"}</button>
+          <button type="button" class="btn small ghost" data-spirit-mute>${muted ? "☀️ Wake" : "🌙 Sleep"}</button>
           <button type="button" class="btn small ghost" data-spirit-close aria-label="Close Mina menu">${icon("Close", 14)}</button>
         </div>
       </div>
@@ -1701,10 +1783,9 @@ export class BlackCatSpirit {
       this.petMina();
     });
     this.popoverEl.querySelector("[data-spirit-mute]")?.addEventListener("click", () => {
-      const next = !this.isMuted();
-      this.store.setMinaMuted(next);
-      if (next) this.hideSpeech();
-      this.renderPopover();
+      const next = !this.isSleeping();
+      this.setSleepMode(next);
+      this.setOpen(false);
     });
     this.popoverEl.querySelector("#askMinaForm")?.addEventListener("submit", (e) => {
       e.preventDefault();

@@ -2830,6 +2830,9 @@ textarea.field {
 .spirit-brows-grumpy,
 .spirit-eyes-comfort,
 .spirit-eyes-beast,
+.spirit-eyes-sleep,
+.mina-sleep-pillow,
+.mina-sleep-zzz,
 .mina-beast-fangs,
 .mina-beast-flames,
 .mina-blush {
@@ -2839,8 +2842,64 @@ textarea.field {
 .mina-purring .spirit-eyes-open,
 .mina-giggle .spirit-eyes-open,
 .mina-comfort .spirit-eyes-open,
-.mina-beast .spirit-eyes-open {
+.mina-beast .spirit-eyes-open,
+.mina-sleeping .spirit-eyes-open {
   display: none;
+}
+
+.mina-sleeping .spirit-eyes-sleep,
+.mina-sleeping .mina-sleep-pillow,
+.mina-sleeping .mina-sleep-zzz {
+  display: block;
+}
+
+.mina-sleeping .spirit-pulse-dot {
+  background: var(--accent-400);
+  box-shadow: 0 0 8px rgba(192, 132, 252, 0.55);
+  opacity: 0.72;
+}
+
+.mina-sleeping .spirit-svg {
+  filter: drop-shadow(0 6px 14px rgba(124, 58, 237, 0.45));
+}
+
+.mina-sleeping .spirit-body-group {
+  transform-origin: 40px 62px;
+  animation: minaSleepBreathe 3.2s ease-in-out infinite;
+}
+
+.mina-sleeping .spirit-tail {
+  transform-origin: 51px 55px;
+  animation: minaSleepTail 4.4s ease-in-out infinite;
+}
+
+.mina-sleeping .zzz-1 {
+  animation: zzzFloat 2.6s ease-in-out infinite;
+}
+
+.mina-sleeping .zzz-2 {
+  animation: zzzFloat 2.6s ease-in-out 0.65s infinite;
+}
+
+.mina-sleeping .zzz-3 {
+  animation: zzzFloat 2.6s ease-in-out 1.3s infinite;
+}
+
+@keyframes minaSleepBreathe {
+  0%, 100% { transform: translate3d(0, 4px, 0) scaleX(1.04) scaleY(0.92) rotate(-2deg); }
+  50% { transform: translate3d(0, 2.5px, 0) scaleX(1.08) scaleY(0.98) rotate(1deg); }
+}
+
+@keyframes minaSleepTail {
+  0%, 100% { transform: rotate(10deg); }
+  50% { transform: rotate(19deg); }
+}
+
+@keyframes zzzFloat {
+  0% { opacity: 0; transform: translate3d(0, 5px, 0) scale(0.72); }
+  30% { opacity: 0.95; }
+  85% { opacity: 0.85; transform: translate3d(5px, -11px, 0) scale(1.08); }
+  100% { opacity: 0; transform: translate3d(7px, -15px, 0) scale(0.9); }
 }
 
 .mina-beast .spirit-eyes-beast,

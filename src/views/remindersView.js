@@ -4,7 +4,11 @@
  */
 
 import { sortReminders } from "../domain/algorithms.js";
-import { getNotificationPermission, requestNotificationPermission } from "../services/notifications.js";
+import {
+  getNotificationPermission,
+  requestNotificationPermission,
+  syncScheduleToServiceWorker,
+} from "../services/notifications.js";
 import { formatShortDate } from "../utils/date.js";
 import { esc } from "../utils/format.js";
 import { icon } from "./icons.js";
@@ -209,7 +213,12 @@ export function renderRemindersView(container, store) {
 
   container.querySelector("#enableNotifBtn")?.addEventListener("click", async () => {
     const res = await requestNotificationPermission();
-    store.notifyToast(`Notification permission: ${res}`);
+    if (res === "granted") {
+      await syncScheduleToServiceWorker(store.state, store.ui);
+      store.notifyToast("Device & background reminders enabled! 🐾✓");
+    } else {
+      store.notifyToast(`Notification permission: ${res}`);
+    }
     store.emit();
   });
 

@@ -244,7 +244,11 @@ function boot() {
     updateLiveClocks(new Date());
   }
 
-  store.subscribe(renderAll);
+  let scheduler = null;
+  store.subscribe(() => {
+    renderAll();
+    scheduler?.syncNow();
+  });
   store.onToast((msg, opts) => showToast(els.toastStackEl, msg, opts));
 
   // Global delegated chrome events
@@ -359,12 +363,28 @@ function boot() {
 
   renderAll();
 
-  startSchedulers({
+  scheduler = startSchedulers({
     onClockTick: (now) => updateLiveClocks(now),
     getStore: () => store,
     onDueReminders: (due) => store.markRemindersNotified(due),
     onLiveNotices: (notices) => store.pushLiveNotices(notices),
     onMidnight: () => store.handleMidnightRollover(),
+    onNotificationAction: (payload) => {
+      if (!payload) return;
+      if (payload.action === "rem-done" && payload.targetId) {
+        store.toggleReminderDone(payload.targetId);
+      } else if (payload.action === "snooze" && payload.targetId) {
+        store.snoozeReminder(payload.targetId, 60);
+      } else if (payload.action === "add-water") {
+        const cur = store.state.days[store.ui.today]?.water || 0;
+        store.setWaterCount(cur + 1, store.ui.today);
+        store.notifyToast("Hydration +1 glass from device alert! 💧");
+      } else if (payload.action === "toggle-habit" && payload.targetId) {
+        store.toggleHabit(payload.targetId, store.ui.today);
+      } else if (payload.target) {
+        store.navigate(payload.target);
+      }
+    },
   });
 
   store.sync.startPassiveSync();

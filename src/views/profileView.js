@@ -5,9 +5,12 @@
 import { MAX_BACKUP_BYTES } from "../domain/schema.js";
 import {
   fireBrowserNotification,
+  getBackgroundNotificationCapabilities,
   getNotificationPermission,
   playCatBellChime,
   requestNotificationPermission,
+  scheduleBackgroundTestNotification,
+  syncScheduleToServiceWorker,
 } from "../services/notifications.js";
 import { esc } from "../utils/format.js";
 import { icon } from "./icons.js";
@@ -118,10 +121,20 @@ export function renderProfileView(container, store) {
               .join("")}
           </div>
 
-          <div class="actions" style="margin-top:12px">
-            <button type="button" class="btn small primary" id="testMinaNotifBtn">Test Mina alert</button>
-            <button type="button" class="btn small" id="reqOsNotifBtn">
-              OS Alerts: ${esc(getNotificationPermission())}
+          <div class="inner-tile" style="margin-top:10px;padding:10px 12px">
+            <div class="xs text-accent" style="font-weight:700">Background Device Notification Engine</div>
+            <div id="bgNotifStatusText" class="xs muted" style="margin-top:3px;line-height:1.45">
+              Checking Service Worker &amp; device alert bridge…
+            </div>
+          </div>
+
+          <div class="actions" style="margin-top:10px">
+            <button type="button" class="btn small primary" id="reqOsNotifBtn">
+              ${getNotificationPermission() === "granted" ? "✓ Device Alerts On" : "Enable Device Alerts"}
+            </button>
+            <button type="button" class="btn small" id="testMinaNotifBtn">Test now</button>
+            <button type="button" class="btn small" id="testBgNotifBtn" title="Fires a real OS notification in 5s — minimize the app to test!">
+              Test in 5s (Background)
             </button>
           </div>
         </article>
@@ -232,9 +245,32 @@ export function renderProfileView(container, store) {
     });
   });
 
-  container.querySelector("#testMinaNotifBtn")?.addEventListener("click", () => {
+  // Populate live Background Device Notification status asynchronously
+  getBackgroundNotificationCapabilities().then((cap) => {
+    const el = container.querySelector("#bgNotifStatusText");
+    if (!el) return;
+    if (!cap.supported) {
+      el.textContent = "This browser doesn't support OS notifications — in-app Mina alerts remain active.";
+    } else if (cap.permission !== "granted") {
+      el.textContent =
+        "Tap 'Enable Device Alerts' to connect MY 2027 to your phone/PC notification center (install to Home Screen first on iPhone/iPad).";
+    } else {
+      const bgMode = cap.periodicSyncActive
+        ? "Periodic Background Sync active ✓"
+        : cap.swReady
+          ? "Service Worker device bridge active ✓"
+          : "Browser alerts active ✓";
+      el.textContent = `${bgMode} · Tap 'Test in 5s (Background)' and minimize the app to verify live device delivery!`;
+    }
+  });
+
+  container.querySelector("#testMinaNotifBtn")?.addEventListener("click", async () => {
     if (store.state.profile.notifications?.sound !== false) playCatBellChime();
-    fireBrowserNotification("Mina Live Test! 🐾", "Meow! Your live friendly notifications are purring smoothly!");
+    await fireBrowserNotification(
+      "Mina Live Test! 🐾",
+      "Meow! Your device notifications are purring smoothly!",
+      { kind: "test", actionType: "open", target: "Home" }
+    );
     store.pushLiveNotices([
       {
         key: `test:${Date.now()}`,
@@ -247,9 +283,25 @@ export function renderProfileView(container, store) {
     ]);
   });
 
+  container.querySelector("#testBgNotifBtn")?.addEventListener("click", async () => {
+    const res = await scheduleBackgroundTestNotification(5000);
+    if (res.ok) {
+      store.notifyToast("Background device alert scheduled for 5s! Minimize or switch apps now 🐾");
+    } else {
+      store.notifyToast(`Cannot send device alert (${res.reason}). Enable notifications in browser settings.`, {
+        tone: "error",
+      });
+    }
+  });
+
   container.querySelector("#reqOsNotifBtn")?.addEventListener("click", async () => {
     const res = await requestNotificationPermission();
-    store.notifyToast(`Browser notifications: ${res}`);
+    if (res === "granted") {
+      await syncScheduleToServiceWorker(store.state, store.ui);
+      store.notifyToast("Device & background notifications enabled! 🐾✓");
+    } else {
+      store.notifyToast(`Device notifications: ${res}`);
+    }
     store.emit();
   });
 
