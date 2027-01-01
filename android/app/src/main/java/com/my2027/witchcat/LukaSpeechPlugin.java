@@ -842,7 +842,9 @@ public class LukaSpeechPlugin extends Plugin {
                     if (scores != null && scores.length > 0) {
                         JSArray confArr = new JSArray();
                         for (float sc : scores) {
-                            confArr.put(sc);
+                            try {
+                                confArr.put((double) sc);
+                            } catch (Exception ignored) {}
                         }
                         res.put("confidences", confArr);
                     }
