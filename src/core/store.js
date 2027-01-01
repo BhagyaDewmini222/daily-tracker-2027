@@ -369,11 +369,20 @@ export class AppStore {
 
   /* ------------------------------- Weather -------------------------------- */
 
-  async loadWeather(forceRefresh = false) {
+  async loadWeather(forceRefresh = false, { silent = false } = {}) {
     this.ui.weather = { ...this.ui.weather, status: "loading", error: "" };
     this.emit();
-    this.ui.weather = await fetchLocalWeather({ forceRefresh });
+    const res = await fetchLocalWeather({ forceRefresh });
+    this.ui.weather = res;
+    if (!silent) {
+      if (res.status === "error" && res.error) {
+        this.notifyToast(res.error, { tone: "error" });
+      } else if (res.status === "ready" && forceRefresh) {
+        this.notifyToast(`Weather updated (${res.data.tempC}°C) ✓`);
+      }
+    }
     this.emit();
+    return res;
   }
 
   /* ------------------------- Timetable & Checklist ------------------------ */

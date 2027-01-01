@@ -136,6 +136,7 @@ export function renderProfileView(container, store) {
             <button type="button" class="btn small" id="testBgNotifBtn" title="Fires a real OS notification in 5s — minimize the app to test!">
               Test in 5s (Background)
             </button>
+            <button type="button" class="btn small ghost" id="openPermWizardBtn">Permissions</button>
           </div>
         </article>
 
@@ -375,6 +376,10 @@ export function renderProfileView(container, store) {
       store.notifyToast(`Device notifications: ${res}`);
     }
     store.emit();
+  });
+
+  container.querySelector("#openPermWizardBtn")?.addEventListener("click", () => {
+    store.openPermissionWizard?.();
   });
 
   const setAuthMsg = (msg, ok = false) => {

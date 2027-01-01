@@ -27,6 +27,7 @@ import { renderHomeView } from "./views/homeView.js";
 import { renderJournalView } from "./views/journalView.js";
 import { renderMoneyView } from "./views/moneyView.js";
 import { renderMoodView } from "./views/moodView.js";
+import { PermissionOnboardingModal } from "./views/permissionOnboarding.js";
 import { renderProfileView } from "./views/profileView.js";
 import { renderProgressView } from "./views/progressView.js";
 import { renderRemindersView } from "./views/remindersView.js";
@@ -130,6 +131,7 @@ function boot() {
     bottomNavEl: document.getElementById("bottomnav"),
     moreSheetEl: document.getElementById("moreSheet"),
     timePickerEl: document.getElementById("timePickerModal"),
+    permissionModalEl: document.getElementById("permissionModal"),
     confirmModalEl: document.getElementById("confirmModal"),
     catSpiritHostEl: document.getElementById("catSpiritHost"),
     pageEl: document.getElementById("page"),
@@ -140,10 +142,12 @@ function boot() {
     toastStackEl: document.getElementById("toastStack"),
   };
 
-  // Attach PWA & Arcane Time Picker helpers to store for views
+  // Attach PWA, Arcane Time Picker & First-Run Permission Wizard helpers to store
   const timePicker = new ArcaneTimePicker(els.timePickerEl);
+  const permWizard = new PermissionOnboardingModal(els.permissionModalEl, store);
   store.ui.pwa = pwa.getState();
   store.openTimePicker = (opts) => timePicker.open(opts);
+  store.openPermissionWizard = () => permWizard.show();
   store.triggerInstallApp = async () => {
     const res = await pwa.triggerInstall();
     if (res.outcome === "accepted") {
@@ -409,6 +413,18 @@ function boot() {
   });
 
   store.sync.startPassiveSync();
+
+  // Dismiss cute Luka splash loader smoothly, then launch first-run permission setup if needed!
+  const splashEl = document.getElementById("appSplashLoader");
+  const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+  const dismissSplash = () => {
+    if (splashEl) {
+      splashEl.classList.add("loader-done");
+      setTimeout(() => splashEl.remove(), reducedMotion ? 20 : 380);
+    }
+    permWizard.maybePromptOnFirstRun();
+  };
+  setTimeout(dismissSplash, reducedMotion ? 60 : 580);
 }
 
 if (document.readyState === "loading") {

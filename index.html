@@ -6,7 +6,7 @@
   <meta name="referrer" content="no-referrer">
   <meta
     http-equiv="Content-Security-Policy"
-    content="default-src 'self'; script-src 'self' https://www.gstatic.com https://apis.google.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://lh3.googleusercontent.com; connect-src 'self' https://api.open-meteo.com https://*.googleapis.com https://*.firebaseio.com https://*.firebaseapp.com https://*.gstatic.com wss://*.firebaseio.com wss://*.googleapis.com; frame-src 'self' https://*.firebaseapp.com https://accounts.google.com; object-src 'none'; base-uri 'self'; form-action 'self';"
+    content="default-src 'self'; script-src 'self' https://www.gstatic.com https://apis.google.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://lh3.googleusercontent.com; connect-src 'self' https://api.open-meteo.com https://ipwho.is https://*.googleapis.com https://*.firebaseio.com https://*.firebaseapp.com https://*.gstatic.com wss://*.firebaseio.com wss://*.googleapis.com; frame-src 'self' https://*.firebaseapp.com https://accounts.google.com; object-src 'none'; base-uri 'self'; form-action 'self';"
   >
   <title>MY 2027 • Witch's Black Cat Dashboard</title>
   <meta name="theme-color" content="#0b0616">
@@ -23,6 +23,76 @@
   <link rel="stylesheet" href="./styles/app.css">
 </head>
 <body>
+  <!-- Cute Creative Luka Witch-Cat Loading Screen (instant frame-1 render) -->
+  <div id="appSplashLoader" class="luka-splash-loader" role="status" aria-live="polite" aria-label="Loading MY 2027">
+    <div class="luka-loader-card">
+      <div class="luka-loader-scene" aria-hidden="true">
+        <svg class="luka-loader-svg" viewBox="0 0 160 150" width="144" height="135">
+          <defs>
+            <radialGradient id="loaderHalo" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stop-color="#c084fc" stop-opacity="0.58"/>
+              <stop offset="65%" stop-color="#7c3aed" stop-opacity="0.16"/>
+              <stop offset="100%" stop-color="#0b0616" stop-opacity="0"/>
+            </radialGradient>
+            <linearGradient id="loaderPot" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#220e40"/>
+              <stop offset="100%" stop-color="#090412"/>
+            </linearGradient>
+          </defs>
+          <!-- Glowing Moonbeam Halo -->
+          <circle cx="80" cy="76" r="66" fill="url(#loaderHalo)" class="loader-halo-pulse"/>
+          <!-- Floating Magic Bubbles & Sparkles -->
+          <g class="loader-bubbles">
+            <circle class="lb-1" cx="46" cy="54" r="4.5" fill="#e879f9" opacity="0.85"/>
+            <circle class="lb-2" cx="114" cy="48" r="3.5" fill="#fbbf24" opacity="0.9"/>
+            <circle class="lb-3" cx="62" cy="36" r="2.8" fill="#c084fc" opacity="0.8"/>
+            <path class="lb-4" d="M122 72l2 4.5 4.5 2-4.5 2-2 4.5-2-4.5-4.5-2 4.5-2 2-4.5Z" fill="#fde047"/>
+            <path class="lb-5" d="M36 78l1.6 3.6 3.6 1.6-3.6 1.6-1.6 3.6-1.6-3.6-3.6-1.6 3.6-1.6 1.6-3.6Z" fill="#d8b4fe"/>
+          </g>
+          <!-- Luka Peeking Out & Bobbing Cutie-Style -->
+          <g class="loader-luka-bob">
+            <!-- Swishing Tail -->
+            <path class="loader-tail" d="M104 94c18 2 24-12 19-24-3-7-10-6-8-14" fill="none" stroke="#150828" stroke-width="8" stroke-linecap="round"/>
+            <path class="loader-tail" d="M104 94c18 2 24-12 19-24-3-7-10-6-8-14" fill="none" stroke="#c084fc" stroke-width="1.6" stroke-linecap="round"/>
+            <!-- Witch Hat -->
+            <path d="M54 44c16 4 36 4 52 0-7-3.5-14-5-26-5s-19 1.5-26 5Z" fill="#230d44" stroke="#c084fc" stroke-width="1.4"/>
+            <path d="M64 42 L79 14 L96 42" fill="#17082e" stroke="#c084fc" stroke-width="1.4" stroke-linejoin="round"/>
+            <path d="M67 37.5c8 2 18 2 26 0" stroke="#fbbf24" stroke-width="2.4" stroke-linecap="round"/>
+            <!-- Pointed Ears & Head -->
+            <path d="M53 60l-3-18 15 10a26 26 0 0 1 30 0l15-10-3 18c3 15-5 27-27 27S50 75 53 60Z" fill="#0d061a" stroke="#c084fc" stroke-width="1.6" stroke-linejoin="round"/>
+            <path d="M55 47l2 8 6.5-3.4Z" fill="#7c3aed"/>
+            <path d="M105 47l-2 8-6.5-3.4Z" fill="#7c3aed"/>
+            <!-- Blinking Golden Eyes -->
+            <g class="loader-eyes">
+              <ellipse cx="69" cy="67" rx="5.8" ry="4.6" fill="#fbbf24"/>
+              <ellipse cx="91" cy="67" rx="5.8" ry="4.6" fill="#fbbf24"/>
+              <rect x="68" y="63.5" width="2" height="7" rx="1" fill="#090412"/>
+              <rect x="90" y="63.5" width="2" height="7" rx="1" fill="#090412"/>
+              <circle cx="70.8" cy="65.2" r="1.4" fill="#fffbeb"/>
+              <circle cx="92.8" cy="65.2" r="1.4" fill="#fffbeb"/>
+            </g>
+            <!-- Rosy Cheeks & Cute Nose -->
+            <ellipse cx="59" cy="75" rx="4.5" ry="2.2" fill="#f472b6" opacity="0.72"/>
+            <ellipse cx="101" cy="75" rx="4.5" ry="2.2" fill="#f472b6" opacity="0.72"/>
+            <path d="M77.5 74h5L80 76.8Z" fill="#e879f9"/>
+            <!-- Little Paws Resting on Cauldron Rim -->
+            <ellipse cx="63" cy="91" rx="7.5" ry="5" fill="#120724" stroke="#c084fc" stroke-width="1.3"/>
+            <ellipse cx="97" cy="91" rx="7.5" ry="5" fill="#120724" stroke="#c084fc" stroke-width="1.3"/>
+          </g>
+          <!-- Witch Cauldron Rim & Body -->
+          <path d="M40 94 C40 124 58 136 80 136 C102 136 120 124 120 94 Z" fill="url(#loaderPot)" stroke="#9333ea" stroke-width="1.8"/>
+          <rect x="35" y="88" width="90" height="9" rx="4.5" fill="#1c0a36" stroke="#c084fc" stroke-width="1.5"/>
+          <path d="M76 111a6 6 0 1 0 5.5 8.8 4.8 4.8 0 1 1-5.5-8.8Z" fill="#fbbf24"/>
+        </svg>
+      </div>
+      <div class="luka-loader-title">MY 2027</div>
+      <div class="luka-loader-sub" id="lukaLoaderText">Waking Luka &amp; brewing your sanctuary…</div>
+      <div class="luka-loader-bar" aria-hidden="true">
+        <div class="luka-loader-fill"></div>
+      </div>
+    </div>
+  </div>
+
   <a class="skip-link" href="#mainContent">Skip to content</a>
 
   <!-- GPU-Composited Enchanted Witch Forest Motion Background -->
@@ -63,9 +133,10 @@
     <!-- Mobile Bottom Tab Bar (visible <= 960px) -->
     <nav class="bottom-nav" id="bottomnav" aria-label="Primary mobile navigation"></nav>
 
-    <!-- Mobile "More" Sheet, Arcane Time Picker & Accessible Confirmation Dialog -->
+    <!-- Mobile "More" Sheet, Arcane Time Picker, Permissions Wizard & Confirmation Dialog -->
     <div id="moreSheet" class="overlay hidden" aria-hidden="true"></div>
     <div id="timePickerModal" class="overlay hidden" aria-hidden="true"></div>
+    <div id="permissionModal" class="overlay hidden" aria-hidden="true"></div>
     <div id="confirmModal" class="overlay hidden" aria-hidden="true"></div>
     <div id="catSpiritHost" class="cat-spirit-host"></div>
     <div id="toastStack" class="toast-stack" role="status" aria-live="polite"></div>

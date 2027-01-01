@@ -135,11 +135,15 @@ export function subscribeCrossTabStorage(onExternalState) {
   return () => window.removeEventListener("storage", handler);
 }
 
+const COORDS_CACHE_KEY = "my2027_last_coords_v1";
+
 export function loadWeatherCache() {
-  if (!hasSessionStorage()) return null;
+  const raw =
+    (hasLocalStorage() && localStorage.getItem(WEATHER_CACHE_KEY)) ||
+    (hasSessionStorage() && sessionStorage.getItem(WEATHER_CACHE_KEY)) ||
+    null;
+  if (!raw) return null;
   try {
-    const raw = sessionStorage.getItem(WEATHER_CACHE_KEY);
-    if (!raw) return null;
     const parsed = JSON.parse(raw);
     if (!parsed || typeof parsed.fetchedAt !== "number") return null;
     if (Date.now() - parsed.fetchedAt > WEATHER_TTL_MS) return null;
@@ -150,9 +154,48 @@ export function loadWeatherCache() {
 }
 
 export function saveWeatherCache(weatherObj) {
-  if (!hasSessionStorage()) return;
+  const json = JSON.stringify(weatherObj);
+  if (hasLocalStorage()) {
+    try {
+      localStorage.setItem(WEATHER_CACHE_KEY, json);
+    } catch {
+      // ignore quota error
+    }
+  }
+  if (hasSessionStorage()) {
+    try {
+      sessionStorage.setItem(WEATHER_CACHE_KEY, json);
+    } catch {
+      // ignore
+    }
+  }
+}
+
+export function loadSavedCoordinates() {
+  if (!hasLocalStorage()) return null;
   try {
-    sessionStorage.setItem(WEATHER_CACHE_KEY, JSON.stringify(weatherObj));
+    const raw = localStorage.getItem(COORDS_CACHE_KEY);
+    if (!raw) return null;
+    const p = JSON.parse(raw);
+    if (typeof p?.lat === "number" && typeof p?.lon === "number") return p;
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveSavedCoordinates(coords) {
+  if (!hasLocalStorage() || !coords) return;
+  try {
+    localStorage.setItem(
+      COORDS_CACHE_KEY,
+      JSON.stringify({
+        lat: Number(coords.lat),
+        lon: Number(coords.lon),
+        city: String(coords.city || "").slice(0, 60),
+        savedAt: Date.now(),
+      })
+    );
   } catch {
     // ignore
   }

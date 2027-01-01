@@ -151,9 +151,11 @@ export function renderHomeView(container, store) {
   // Weather chip text on Polaroid card
   const weatherLabel =
     ui.weather.status === "loading"
-      ? "Loading weather…"
+      ? "Detecting weather…"
       : ui.weather.status === "ready" && ui.weather.data
-      ? `${ui.weather.data.tempC}°C · ${ui.weather.data.description}`
+      ? `${ui.weather.data.tempC}°C · ${ui.weather.data.description}${ui.weather.data.city ? ` · ${ui.weather.data.city}` : ""}`
+      : ui.weather.status === "error"
+      ? "Tap to retry weather"
       : "Get local weather";
 
   // Row 0 banner content

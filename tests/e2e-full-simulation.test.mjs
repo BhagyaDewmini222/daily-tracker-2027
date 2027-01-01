@@ -32,6 +32,11 @@ import {
   savePhotoToCache,
 } from "../src/utils/image.js";
 import { detectMobilePerformanceTier } from "../src/utils/mobilePerf.js";
+import { fetchLocalWeather } from "../src/services/weather.js";
+import {
+  hasCompletedPermissionOnboarding,
+  markPermissionOnboardingDone,
+} from "../src/views/permissionOnboarding.js";
 import { renderHomeView } from "../src/views/homeView.js";
 import { renderCalendarView } from "../src/views/calendarView.js";
 import { renderProgressView } from "../src/views/progressView.js";
@@ -618,4 +623,64 @@ test("E2E 7: Luka Intelligence, Smooth Animations & Home Photo Local/Cache Fix",
   assert.ok(cssSrc.includes("@keyframes lukaEarTwitchL"));
   assert.ok(cssSrc.includes("@keyframes lukaWakeStretch"));
   assert.ok(cssSrc.includes(".sr-only"));
+});
+
+test("E2E 8: Bulletproof Mobile Weather Fallback, Android Location Permissions, Cute Luka Loader & Permission Wizard", async () => {
+  globalThis.localStorage = createMemoryStorage();
+  globalThis.sessionStorage = createMemoryStorage();
+
+  // 1. Weather waterfall works seamlessly via IP fallback + Open-Meteo when GPS is unavailable/denied!
+  const mockFetch = async (url) => {
+    if (String(url).includes("ipwho.is")) {
+      return {
+        ok: true,
+        json: async () => ({ success: true, latitude: 6.9271, longitude: 79.8612, city: "Colombo" }),
+      };
+    }
+    if (String(url).includes("open-meteo.com")) {
+      return {
+        ok: true,
+        json: async () => ({
+          current: {
+            temperature_2m: 29.4,
+            apparent_temperature: 32.1,
+            relative_humidity_2m: 74,
+            wind_speed_10m: 11.2,
+            weather_code: 1,
+          },
+        }),
+      };
+    }
+    return { ok: false };
+  };
+
+  const wRes = await fetchLocalWeather({ forceRefresh: true, fetchFn: mockFetch });
+  assert.equal(wRes.status, "ready");
+  assert.equal(wRes.data.tempC, 29);
+  assert.equal(wRes.data.city, "Colombo");
+  assert.equal(wRes.data.source, "ip-fallback");
+
+  // Cached weather survives immediately on second call (even without fetch!)
+  const wCached = await fetchLocalWeather({ forceRefresh: false, fetchFn: async () => { throw new Error("should use cache"); } });
+  assert.equal(wCached.status, "ready");
+  assert.equal(wCached.data.city, "Colombo");
+
+  // 2. Android Manifest has ACCESS_COARSE_LOCATION & ACCESS_FINE_LOCATION + CSP permits ipwho.is
+  const manifestXml = fs.readFileSync(path.join(ROOT, "android/app/src/main/AndroidManifest.xml"), "utf8");
+  assert.ok(manifestXml.includes("ACCESS_COARSE_LOCATION"));
+  assert.ok(manifestXml.includes("ACCESS_FINE_LOCATION"));
+
+  const html = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
+  assert.ok(html.includes("https://ipwho.is"));
+  assert.ok(html.includes('id="appSplashLoader"'));
+  assert.ok(html.includes('id="permissionModal"'));
+
+  const css = fs.readFileSync(path.join(ROOT, "styles/app.css"), "utf8");
+  assert.ok(css.includes("@keyframes loaderLukaBob"));
+  assert.ok(css.includes(".perm-dialog"));
+
+  // 3. First-run permission onboarding state persists cleanly
+  assert.equal(hasCompletedPermissionOnboarding(), false);
+  markPermissionOnboardingDone();
+  assert.equal(hasCompletedPermissionOnboarding(), true);
 });

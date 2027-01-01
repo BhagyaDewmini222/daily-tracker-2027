@@ -130,6 +130,56 @@ export async function requestNativeNotificationPermission() {
   }
 }
 
+export async function getNativeLocationPermission() {
+  const Geo = getCapPlugin("Geolocation");
+  if (!Geo) return "unsupported";
+  try {
+    const res = await Geo.checkPermissions();
+    if (res?.location === "granted" || res?.coarseLocation === "granted") return "granted";
+    if (res?.location === "denied" && res?.coarseLocation === "denied") return "denied";
+    return "prompt";
+  } catch {
+    return "unsupported";
+  }
+}
+
+export async function requestNativeLocationPermission() {
+  const Geo = getCapPlugin("Geolocation");
+  if (!Geo) return "unsupported";
+  try {
+    const res = await Geo.requestPermissions({ permissions: ["location", "coarseLocation"] });
+    if (res?.location === "granted" || res?.coarseLocation === "granted") return "granted";
+    return "denied";
+  } catch {
+    return "denied";
+  }
+}
+
+export async function getNativeCurrentCoordinates() {
+  const Geo = getCapPlugin("Geolocation");
+  if (!Geo) return null;
+  let perm = await getNativeLocationPermission();
+  if (perm !== "granted") {
+    perm = await requestNativeLocationPermission();
+  }
+  if (perm !== "granted") {
+    const err = new Error("Location permission denied");
+    err.code = 1;
+    throw err;
+  }
+  const pos = await Geo.getCurrentPosition({
+    enableHighAccuracy: false,
+    timeout: 10000,
+    maximumAge: 600000,
+  });
+  if (!pos?.coords) throw new Error("No GPS coordinates returned");
+  return {
+    lat: pos.coords.latitude,
+    lon: pos.coords.longitude,
+    source: "android-gps",
+  };
+}
+
 export async function syncNativeAndroidNotifications(state, ui) {
   if (!isNativeAndroidApk()) return false;
   const LN = getCapPlugin("LocalNotifications");

@@ -9,7 +9,7 @@
  *     actions (`Mark Done`, `+1h Snooze`, `+1 Glass`, `Open App`) to launch or focus the PWA.
  */
 
-const CACHE_NAME = "my2027-shell-v13";
+const CACHE_NAME = "my2027-shell-v14";
 const FONT_CACHE = "my2027-fonts-v1";
 const IDB_NAME = "my2027_notif_db";
 const IDB_STORE = "kv";
@@ -52,6 +52,7 @@ const APP_SHELL = [
   "./src/views/journalView.js",
   "./src/views/moneyView.js",
   "./src/views/moodView.js",
+  "./src/views/permissionOnboarding.js",
   "./src/views/profileView.js",
   "./src/views/progressView.js",
   "./src/views/remindersView.js",
@@ -474,11 +475,12 @@ self.addEventListener("fetch", (event) => {
 
   const url = new URL(request.url);
 
-  // Never cache Firebase, Firestore, IdentityToolkit, or live Open-Meteo API calls
+  // Never cache Firebase, Firestore, IdentityToolkit, IP-location, or live Open-Meteo API calls
   if (
     url.hostname.includes("googleapis.com") ||
     url.hostname.includes("firebaseio.com") ||
     url.hostname.includes("open-meteo.com") ||
+    url.hostname.includes("ipwho.is") ||
     (url.hostname.includes("gstatic.com") && url.pathname.includes("/firebasejs/"))
   ) {
     return;
