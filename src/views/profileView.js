@@ -462,14 +462,21 @@ export function renderProfileView(container, store) {
     store.notifyToast(e.target.value === "si-LK" ? "Voice mic set to සිංහල 🎤" : "Voice mic set to English 🎤");
   });
 
-  container.querySelector("#testCatVoiceBtn")?.addEventListener("click", () => {
+  container.querySelector("#testCatVoiceBtn")?.addEventListener("click", async () => {
+    const out = container.querySelector("#apkAiTestResult");
     const isSi = getVoiceInputLang() === "si-LK";
-    speakLukaCatVoice(
+    if (out) out.textContent = "Playing Luka chipmunk voice… 🔊";
+    const ok = await speakLukaCatVoice(
       isSi
         ? "මියාව්! මම ලූකා — ඔයාගේ 2027 දවස සුපිරියටම කරන්න මම උදව් කරන්නම්!"
         : "Meow! I'm Luka, your cheeky little witch-cat assistant — ready to slay 2027 together!",
       { force: true, lang: isSi ? "si" : "en" }
     );
+    if (out) {
+      out.textContent = ok
+        ? "✓ Luka chipmunk voice played! (Check Media volume if quiet)"
+        : "⚠ Phone TTS engine unavailable — check Android Text-to-Speech settings.";
+    }
   });
 
   container.querySelector("#saveApkNvidiaKeyBtn")?.addEventListener("click", () => {

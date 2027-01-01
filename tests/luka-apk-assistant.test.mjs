@@ -120,8 +120,8 @@ test("APK 2: Bilingual Language Detection (English, Sinhala Script & Singlish) +
   assert.equal(calls[1].lang, "si-LK");
   assert.equal(calls[1].pitch, LUKA_CHIPMUNK_PITCH);
   assert.equal(calls[1].rate, LUKA_SINHALA_RATE);
-  assert.ok(LUKA_CHIPMUNK_PITCH >= 1.75);
-  assert.ok(LUKA_ENGLISH_RATE <= 0.88 && LUKA_SINHALA_RATE <= 0.85);
+  assert.ok(LUKA_CHIPMUNK_PITCH >= 1.55 && LUKA_CHIPMUNK_PITCH <= 1.75);
+  assert.ok(LUKA_ENGLISH_RATE <= 0.9 && LUKA_SINHALA_RATE <= 0.88);
   assert.equal(startCount, 1);
   assert.equal(endCount, 1);
 });
@@ -673,12 +673,35 @@ test("APK 10: Full Autonomous App CRUD (Timetable Create/Edit/Delete, Multi-Acti
   assert.equal(rescued.ok, true);
   assert.equal(rescued.transcript, "open money");
 
-  // 6. Native Android LukaSpeech.postJson direct HTTPS transport works with ZERO CORS/CapacitorHttp dependency!
+  // 6. Native Android LukaSpeech.postJson + speakChipmunk (USAGE_MEDIA + mic release) work cleanly!
   const pluginJava = fs.readFileSync(
     path.join(ROOT, "android/app/src/main/java/com/my2027/witchcat/LukaSpeechPlugin.java"),
     "utf8"
   );
   assert.ok(pluginJava.includes("public void postJson(PluginCall call)"));
+  assert.ok(pluginJava.includes("public void speakChipmunk(PluginCall call)"));
+  assert.ok(pluginJava.includes("USAGE_MEDIA"));
+  assert.ok(pluginJava.includes("requestMediaAudioFocus"));
+
+  // Verify speakLukaCatVoice prioritizes native LukaSpeech.speakChipmunk over community TTS!
+  const nativeTtsCalls = [];
+  const nativeTtsWin = {
+    Capacitor: {
+      isNativePlatform: () => true,
+      Plugins: {
+        LukaSpeech: {
+          speakChipmunk: async (opts) => {
+            nativeTtsCalls.push(opts);
+            return { ok: true };
+          },
+        },
+      },
+    },
+  };
+  assert.equal(await speakLukaCatVoice("Hello bestie!", { win: nativeTtsWin, chirp: false }), true);
+  assert.equal(nativeTtsCalls.length, 1);
+  assert.equal(nativeTtsCalls[0].lang, "en-US");
+  assert.equal(nativeTtsCalls[0].pitch, LUKA_CHIPMUNK_PITCH);
 
   let nativePostPayload = null;
   const nativeHttpWin = {

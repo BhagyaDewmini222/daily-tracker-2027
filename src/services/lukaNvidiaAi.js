@@ -101,16 +101,20 @@ export function setLastUserLanguage(lang) {
   return clean;
 }
 
+function sanitizeApiKey(raw) {
+  return String(raw || "").replace(/^["'\s]+|["'\s]+$/g, "");
+}
+
 export function getSavedApkNvidiaKey() {
   try {
     if (typeof localStorage !== "undefined") {
-      const k = (localStorage.getItem(LOCAL_KEY_STORAGE) || "").trim();
+      const k = sanitizeApiKey(localStorage.getItem(LOCAL_KEY_STORAGE));
       if (k) return k;
     }
   } catch {
     // ignore
   }
-  return String(APK_AI_CONFIG?.nvidiaApiKey || "").trim();
+  return sanitizeApiKey(APK_AI_CONFIG?.nvidiaApiKey);
 }
 
 export function setSavedApkNvidiaKey(key) {

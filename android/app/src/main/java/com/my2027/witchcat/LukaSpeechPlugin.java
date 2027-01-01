@@ -1,7 +1,11 @@
 package com.my2027.witchcat;
 
 import android.Manifest;
+import android.content.Context;
 import android.content.Intent;
+import android.media.AudioAttributes;
+import android.media.AudioFocusRequest;
+import android.media.AudioManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -9,6 +13,8 @@ import android.os.Looper;
 import android.speech.RecognitionListener;
 import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
+import android.speech.tts.TextToSpeech;
+import android.speech.tts.UtteranceProgressListener;
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.PermissionState;
@@ -26,21 +32,18 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Self-Healing Native Android Background Speech Recognizer for Luka.
- * - Runs 100% silently in the background (ZERO Google popup dialog!).
- * - Uses ONLY clean, rock-solid standard Android RecognizerIntent extras (removing unstable
- *   API-34 cloud language-switch flags that trigger false ERROR_NETWORK on Google Speech Services!).
- * - 4-Stage Automatic Recovery Cascade (if a phone/network hits ERROR_NETWORK / ERROR_SERVER /
- *   missing language pack, transparently falls back in ~180ms without bothering the user):
- *     Stage 0: Clean bilingual `si-LK` on standard SpeechRecognizer (hears Sinhala + English!)
- *     Stage 1: Clean `en-US` on standard SpeechRecognizer
- *     Stage 2: Offline-preferred (`EXTRA_PREFER_OFFLINE = true`) on standard SpeechRecognizer
- *     Stage 3: Android 12+ On-Device SpeechRecognizer (`createOnDeviceSpeechRecognizer`)
- * - Streams live partial words (`lukaPartial`) & live voice loudness (`lukaVoiceLevel`).
+ * Unified Native Android Engine for Luka:
+ * 1. Self-Healing 4-Stage Background Speech Recognizer (ZERO Google popup, releases mic immediately on finish!).
+ * 2. Direct Native Speaker Chipmunk TTS (`speakChipmunk`) with `USAGE_MEDIA` AudioAttributes,
+ *    AudioFocus management, post-mic audio settle, and automatic locale waterfall so Luka ALWAYS has sound!
+ * 3. Direct Native HTTPS JSON POST (`postJson`) bypassing WebView CORS for NVIDIA NIM AI.
  */
 @CapacitorPlugin(
     name = "LukaSpeech",
@@ -52,6 +55,8 @@ public class LukaSpeechPlugin extends Plugin {
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final ExecutorService httpPool = Executors.newCachedThreadPool();
+    private final Map<String, PluginCall> pendingTtsCalls = new ConcurrentHashMap<>();
+
     private SpeechRecognizer recognizer;
     private PluginCall activeCall;
     private boolean isListening = false;
@@ -60,6 +65,238 @@ public class LukaSpeechPlugin extends Plugin {
     private String fallbackLocale = "en-US";
     private String activeLocale = "si-LK";
     private String lastPartialText = "";
+    private long lastMicEndedAtMs = 0L;
+
+    private TextToSpeech nativeTts;
+    private volatile boolean ttsReady = false;
+    private AudioManager audioManager;
+    private AudioFocusRequest focusRequest;
+
+    @Override
+    public void load() {
+        super.load();
+        audioManager = (AudioManager) getContext().getSystemService(Context.AUDIO_SERVICE);
+        initNativeTts(null);
+    }
+
+    private void initNativeTts(final Runnable onReadyCallback) {
+        mainHandler.post(() -> {
+            if (nativeTts != null && ttsReady) {
+                if (onReadyCallback != null) onReadyCallback.run();
+                return;
+            }
+            try {
+                if (nativeTts != null) {
+                    try {
+                        nativeTts.shutdown();
+                    } catch (Exception ignored) {}
+                    nativeTts = null;
+                }
+                ttsReady = false;
+                nativeTts = new TextToSpeech(getContext().getApplicationContext(), status -> {
+                    ttsReady = (status == TextToSpeech.SUCCESS);
+                    if (ttsReady && nativeTts != null) {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                            AudioAttributes attrs = new AudioAttributes.Builder()
+                                .setUsage(AudioAttributes.USAGE_MEDIA)
+                                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                                .build();
+                            nativeTts.setAudioAttributes(attrs);
+                        }
+                        nativeTts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
+                            @Override
+                            public void onStart(String utteranceId) {}
+
+                            @Override
+                            public void onDone(String utteranceId) {
+                                abandonAudioFocus();
+                                PluginCall c = pendingTtsCalls.remove(utteranceId);
+                                if (c != null) {
+                                    JSObject out = new JSObject();
+                                    out.put("ok", true);
+                                    c.resolve(out);
+                                }
+                            }
+
+                            @Override
+                            public void onError(String utteranceId) {
+                                abandonAudioFocus();
+                                PluginCall c = pendingTtsCalls.remove(utteranceId);
+                                if (c != null) {
+                                    c.reject("Native TTS playback error");
+                                }
+                            }
+
+                            @Override
+                            public void onError(String utteranceId, int errorCode) {
+                                abandonAudioFocus();
+                                PluginCall c = pendingTtsCalls.remove(utteranceId);
+                                if (c != null) {
+                                    c.reject("Native TTS playback error (code " + errorCode + ")");
+                                }
+                            }
+                        });
+                    }
+                    if (onReadyCallback != null) {
+                        mainHandler.post(onReadyCallback);
+                    }
+                });
+            } catch (Exception ignored) {
+                ttsReady = false;
+                if (onReadyCallback != null) mainHandler.post(onReadyCallback);
+            }
+        });
+    }
+
+    private void requestMediaAudioFocus() {
+        if (audioManager == null) return;
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                AudioAttributes attrs = new AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build();
+                focusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+                    .setAudioAttributes(attrs)
+                    .setWillPauseWhenDucked(false)
+                    .build();
+                audioManager.requestAudioFocus(focusRequest);
+            } else {
+                audioManager.requestAudioFocus(null, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK);
+            }
+        } catch (Exception ignored) {}
+    }
+
+    private void abandonAudioFocus() {
+        if (audioManager == null) return;
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && focusRequest != null) {
+                audioManager.abandonAudioFocusRequest(focusRequest);
+                focusRequest = null;
+            }
+        } catch (Exception ignored) {}
+    }
+
+    private void applyBestTtsLocale(TextToSpeech engine, String requestedTag) {
+        Locale[] candidates = new Locale[] {
+            Locale.forLanguageTag(requestedTag != null && !requestedTag.isEmpty() ? requestedTag : "en-US"),
+            Locale.US,
+            Locale.UK,
+            Locale.getDefault(),
+        };
+        for (Locale loc : candidates) {
+            if (loc == null) continue;
+            try {
+                int avail = engine.isLanguageAvailable(loc);
+                if (avail >= TextToSpeech.LANG_AVAILABLE) {
+                    engine.setLanguage(loc);
+                    return;
+                }
+            } catch (Exception ignored) {}
+        }
+        try {
+            engine.setLanguage(Locale.getDefault());
+        } catch (Exception ignored) {}
+    }
+
+    /**
+     * Direct Native Android Chipmunk Speaker TTS (`USAGE_MEDIA` + AudioFocus + Locale Waterfall).
+     */
+    @PluginMethod
+    public void speakChipmunk(PluginCall call) {
+        final String text = call.getString("text", "").trim();
+        final String lang = call.getString("lang", "en-US");
+        final float pitch = Math.max(0.5f, Math.min(2.0f, call.getFloat("pitch", 1.62f)));
+        final float rate = Math.max(0.4f, Math.min(2.0f, call.getFloat("rate", 0.86f)));
+
+        if (text.isEmpty()) {
+            JSObject out = new JSObject();
+            out.put("ok", false);
+            call.resolve(out);
+            return;
+        }
+
+        // Wait briefly if mic JUST closed so Android Audio HAL finishes switching back to speaker!
+        long sinceMic = System.currentTimeMillis() - lastMicEndedAtMs;
+        long delayMs = (sinceMic >= 0 && sinceMic < 240L) ? (240L - sinceMic) : 0L;
+
+        Runnable doSpeak = () -> {
+            if (nativeTts == null || !ttsReady) {
+                call.reject("Android TTS engine not ready");
+                return;
+            }
+            try {
+                // Ensure microphone is fully released before speaker playback!
+                if (!isListening && recognizer != null) {
+                    destroyRecognizer();
+                }
+                requestMediaAudioFocus();
+                applyBestTtsLocale(nativeTts, lang);
+                nativeTts.setPitch(pitch);
+                nativeTts.setSpeechRate(rate);
+
+                String uttId = "luka_utt_" + System.currentTimeMillis();
+                // Resolve any previous interrupted TTS promise cleanly
+                for (Map.Entry<String, PluginCall> entry : pendingTtsCalls.entrySet()) {
+                    PluginCall prev = pendingTtsCalls.remove(entry.getKey());
+                    if (prev != null) {
+                        JSObject stopped = new JSObject();
+                        stopped.put("ok", true);
+                        prev.resolve(stopped);
+                    }
+                }
+                pendingTtsCalls.put(uttId, call);
+
+                int result;
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                    Bundle params = new Bundle();
+                    params.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f);
+                    params.putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, AudioManager.STREAM_MUSIC);
+                    result = nativeTts.speak(text, TextToSpeech.QUEUE_FLUSH, params, uttId);
+                } else {
+                    result = nativeTts.speak(text, TextToSpeech.QUEUE_FLUSH, null);
+                }
+
+                if (result != TextToSpeech.SUCCESS) {
+                    pendingTtsCalls.remove(uttId);
+                    abandonAudioFocus();
+                    call.reject("Android TTS speak() returned error " + result);
+                }
+            } catch (Exception ex) {
+                abandonAudioFocus();
+                call.reject(ex.getMessage() != null ? ex.getMessage() : "TTS failed");
+            }
+        };
+
+        mainHandler.postDelayed(() -> {
+            if (nativeTts == null || !ttsReady) {
+                initNativeTts(doSpeak);
+            } else {
+                doSpeak.run();
+            }
+        }, delayMs);
+    }
+
+    @PluginMethod
+    public void stopSpeaking(PluginCall call) {
+        mainHandler.post(() -> {
+            try {
+                if (nativeTts != null) {
+                    nativeTts.stop();
+                }
+                abandonAudioFocus();
+                for (Map.Entry<String, PluginCall> entry : pendingTtsCalls.entrySet()) {
+                    PluginCall prev = pendingTtsCalls.remove(entry.getKey());
+                    if (prev != null) {
+                        JSObject stopped = new JSObject();
+                        stopped.put("ok", true);
+                        prev.resolve(stopped);
+                    }
+                }
+            } catch (Exception ignored) {}
+            call.resolve();
+        });
+    }
 
     /**
      * Direct Native Android HTTPS JSON POST for Luka's NVIDIA NIM AI Brain.
@@ -181,6 +418,13 @@ public class LukaSpeechPlugin extends Plugin {
             return;
         }
 
+        // Stop any active TTS cleanly before opening the microphone!
+        if (nativeTts != null) {
+            try {
+                nativeTts.stop();
+            } catch (Exception ignored) {}
+        }
+
         primaryLocale = call.getString("primaryLanguage", "si-LK");
         fallbackLocale = call.getString("fallbackLanguage", "en-US");
         currentStage = std ? 0 : 3;
@@ -193,14 +437,9 @@ public class LukaSpeechPlugin extends Plugin {
     @PluginMethod
     public void stop(PluginCall call) {
         mainHandler.post(() -> {
-            try {
-                if (recognizer != null && isListening) {
-                    recognizer.stopListening();
-                }
-            } catch (Exception ignored) {
-                // ignore
-            }
             isListening = false;
+            lastMicEndedAtMs = System.currentTimeMillis();
+            destroyRecognizer();
             emitState("stopped");
             if (activeCall != null) {
                 if (!lastPartialText.isEmpty()) {
@@ -230,16 +469,16 @@ public class LukaSpeechPlugin extends Plugin {
                 String locale = primaryLocale;
 
                 if (stage == 0) {
-                    locale = primaryLocale; // Clean bilingual si-LK
+                    locale = primaryLocale;
                 } else if (stage == 1) {
-                    locale = fallbackLocale; // Clean en-US
+                    locale = fallbackLocale;
                 } else if (stage == 2) {
                     locale = fallbackLocale;
-                    preferOffline = true; // Offline speech pack fallback
+                    preferOffline = true;
                 } else if (stage == 3 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                     if (SpeechRecognizer.isOnDeviceRecognitionAvailable(getContext())) {
                         locale = fallbackLocale;
-                        useOnDevice = true; // Android 12+ On-Device Recognizer (zero cloud needed!)
+                        useOnDevice = true;
                     } else {
                         failActiveCall("Speech service unavailable — try typing to Luka!");
                         return;
@@ -257,7 +496,6 @@ public class LukaSpeechPlugin extends Plugin {
 
                 recognizer.setRecognitionListener(new LukaListener(stage));
 
-                // Keep RecognizerIntent 100% clean & standard so Google Speech Services NEVER rejects with false ERROR_NETWORK!
                 Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
                 intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
                 intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, locale);
@@ -295,6 +533,8 @@ public class LukaSpeechPlugin extends Plugin {
 
     private void failActiveCall(String message) {
         isListening = false;
+        lastMicEndedAtMs = System.currentTimeMillis();
+        destroyRecognizer();
         emitState("stopped");
         if (activeCall != null) {
             activeCall.reject(message);
@@ -305,11 +545,14 @@ public class LukaSpeechPlugin extends Plugin {
     private void destroyRecognizer() {
         if (recognizer != null) {
             try {
+                recognizer.stopListening();
+            } catch (Exception ignored) {}
+            try {
                 recognizer.cancel();
+            } catch (Exception ignored) {}
+            try {
                 recognizer.destroy();
-            } catch (Exception ignored) {
-                // ignore
-            }
+            } catch (Exception ignored) {}
             recognizer = null;
         }
     }
@@ -353,15 +596,17 @@ public class LukaSpeechPlugin extends Plugin {
         @Override
         public void onEndOfSpeech() {
             isListening = false;
+            lastMicEndedAtMs = System.currentTimeMillis();
             emitState("stopped");
         }
 
         @Override
         public void onError(int error) {
             isListening = false;
+            lastMicEndedAtMs = System.currentTimeMillis();
 
-            // 1. Rescue any clear partial phrase already heard before timeout/no-match/network blip!
             if (!lastPartialText.isEmpty() && activeCall != null) {
+                destroyRecognizer();
                 JSObject res = new JSObject();
                 JSArray arr = new JSArray();
                 arr.put(lastPartialText);
@@ -373,15 +618,14 @@ public class LukaSpeechPlugin extends Plugin {
                 return;
             }
 
-            // 2. Self-heal transparently across Stages 0 -> 1 -> 2 -> 3 on network/server/locale errors!
             boolean recoverable =
                 error == SpeechRecognizer.ERROR_NETWORK ||
                 error == SpeechRecognizer.ERROR_NETWORK_TIMEOUT ||
                 error == SpeechRecognizer.ERROR_SERVER ||
                 error == SpeechRecognizer.ERROR_CLIENT ||
                 error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY ||
-                error == 12 || // ERROR_LANGUAGE_NOT_SUPPORTED
-                error == 13;   // ERROR_LANGUAGE_UNAVAILABLE
+                error == 12 ||
+                error == 13;
 
             if (recoverable && stageAtStart < 3 && activeCall != null) {
                 int next = stageAtStart + 1;
@@ -399,6 +643,9 @@ public class LukaSpeechPlugin extends Plugin {
         @Override
         public void onResults(Bundle results) {
             isListening = false;
+            lastMicEndedAtMs = System.currentTimeMillis();
+            // CRITICAL: Immediately destroy SpeechRecognizer so Android releases mic & audio focus for TTS speaker playback!
+            destroyRecognizer();
             emitState("stopped");
             ArrayList<String> matches = results != null
                 ? results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
@@ -462,6 +709,13 @@ public class LukaSpeechPlugin extends Plugin {
     @Override
     protected void handleOnDestroy() {
         destroyRecognizer();
+        abandonAudioFocus();
+        if (nativeTts != null) {
+            try {
+                nativeTts.shutdown();
+            } catch (Exception ignored) {}
+            nativeTts = null;
+        }
         httpPool.shutdownNow();
         super.handleOnDestroy();
     }

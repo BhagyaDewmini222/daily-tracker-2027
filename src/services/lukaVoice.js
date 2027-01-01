@@ -10,9 +10,9 @@
 
 import { isNativeAndroidApk } from "./nativeAndroid.js";
 
-export const LUKA_CHIPMUNK_PITCH = 1.82;
-export const LUKA_ENGLISH_RATE = 0.84;
-export const LUKA_SINHALA_RATE = 0.80;
+export const LUKA_CHIPMUNK_PITCH = 1.62;
+export const LUKA_ENGLISH_RATE = 0.86;
+export const LUKA_SINHALA_RATE = 0.82;
 
 const VOICE_OUT_KEY = "my2027_apk_luka_voice_out_v1";
 const VOICE_LANG_KEY = "my2027_apk_luka_voice_lang_v1";
@@ -297,6 +297,27 @@ export async function speakLukaCatVoice(text, opts = {}) {
     }
   };
 
+  // 1. Primary (Android APK): Direct Native Speaker TTS (`LukaSpeech.speakChipmunk`)
+  // Uses USAGE_MEDIA AudioAttributes, AudioFocus, post-mic release settle & locale waterfall -> ALWAYS audible!
+  const LukaNative = win?.Capacitor?.Plugins?.LukaSpeech;
+  if (LukaNative && typeof LukaNative.speakChipmunk === "function") {
+    notifyStart();
+    try {
+      await LukaNative.speakChipmunk({
+        text: clean,
+        lang: ttsLang,
+        rate,
+        pitch,
+      });
+      notifyEnd();
+      return true;
+    } catch {
+      notifyEnd();
+      // Fall through cleanly to community TextToSpeech plugin!
+    }
+  }
+
+  // 2. Fallback: `@capacitor-community/text-to-speech` (WITHOUT quiet "ambient" category!)
   const TTS = win?.Capacitor?.Plugins?.TextToSpeech;
   if (TTS && typeof TTS.speak === "function") {
     notifyStart();
@@ -308,28 +329,22 @@ export async function speakLukaCatVoice(text, opts = {}) {
         rate,
         pitch,
         volume: 1.0,
-        category: "ambient",
       });
       notifyEnd();
       return true;
     } catch {
-      // If phone lacks si-LK voice pack, retry cleanly with default English chipmunk voice
-      if (ttsLang === "si-LK") {
-        try {
-          await TTS.speak({ text: clean, lang: "en-US", rate: LUKA_ENGLISH_RATE, pitch, volume: 1.0 });
-          notifyEnd();
-          return true;
-        } catch {
-          notifyEnd();
-          return false;
-        }
+      // Retry with safe default English locale if si-LK or en-US pack rejected
+      try {
+        await TTS.speak({ text: clean, lang: "en-US", rate: LUKA_ENGLISH_RATE, pitch: 1.45, volume: 1.0 });
+        notifyEnd();
+        return true;
+      } catch {
+        notifyEnd();
       }
-      notifyEnd();
-      return false;
     }
   }
 
-  // Fallback to Web SpeechSynthesis if running inside an APK WebView without plugin
+  // 3. Final Fallback: Web SpeechSynthesis inside WebView
   if (win?.speechSynthesis && typeof SpeechSynthesisUtterance !== "undefined") {
     try {
       win.speechSynthesis.cancel();
@@ -351,6 +366,11 @@ export async function speakLukaCatVoice(text, opts = {}) {
 }
 
 export async function stopLukaCatVoice(win = typeof window !== "undefined" ? window : null) {
+  try {
+    await win?.Capacitor?.Plugins?.LukaSpeech?.stopSpeaking?.();
+  } catch {
+    // ignore
+  }
   try {
     await win?.Capacitor?.Plugins?.TextToSpeech?.stop?.();
   } catch {
