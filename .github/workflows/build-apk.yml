@@ -76,21 +76,40 @@ jobs:
           make_latest: true
 
       # 2. Build PRIVATE NVIDIA-AI APK (injects GitHub Secret NVIDIA_API_KEY ONLY into Actions Artifact!)
+      - name: Check NVIDIA_API_KEY secret availability
+        id: check_ai
+        env:
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+        run: |
+          if [ -n "$NVIDIA_API_KEY" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+            echo "NVIDIA_API_KEY detected -> building private AI APK!"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "No NVIDIA_API_KEY set -> skipping private AI APK."
+          fi
+
       - name: Sync NVIDIA AI Android bundle (Secret injected ONLY into private artifact APK)
-        if: ${{ secrets.NVIDIA_API_KEY != '' }}
+        if: steps.check_ai.outputs.enabled == 'true'
         env:
           NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
         run: npm run cap:sync
 
       - name: Compile private NVIDIA AI Android APK
-        if: ${{ secrets.NVIDIA_API_KEY != '' }}
+        if: steps.check_ai.outputs.enabled == 'true'
         working-directory: android
         run: ./gradlew assembleDebug --no-daemon
 
+      - name: Package & report private AI APK size
+        if: steps.check_ai.outputs.enabled == 'true'
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk dist-apk/MY-2027-WitchCat-AI.apk
+          ls -lh dist-apk/MY-2027-WitchCat-AI.apk
+
       - name: Upload Private NVIDIA AI APK Artifact (owner download only)
-        if: ${{ secrets.NVIDIA_API_KEY != '' }}
+        if: steps.check_ai.outputs.enabled == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: MY-2027-WitchCat-AI-APK
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: dist-apk/MY-2027-WitchCat-AI.apk
           retention-days: 90
