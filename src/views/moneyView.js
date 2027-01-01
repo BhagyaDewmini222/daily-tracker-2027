@@ -37,7 +37,13 @@ export function renderMoneyView(container, store) {
                     .join("")}
                 </select>
               </div>
-              <div class="span-4"><input class="field" name="date" type="date" value="${esc(tx.date)}" required></div>
+              <div class="span-4">
+                <input type="hidden" name="date" value="${esc(tx.date)}" required>
+                <button type="button" class="time-trigger-btn tabular" style="width:100%" data-pick-tx-date>
+                  ${icon("Calendar", 14)}
+                  <span>${esc(formatShortDate(tx.date))}</span>
+                </button>
+              </div>
               <div class="span-8 actions">
                 <button type="submit" class="btn small primary">Save</button>
                 <button type="button" class="btn small" data-cancel-edit-tx>Cancel</button>
@@ -123,7 +129,11 @@ export function renderMoneyView(container, store) {
               <select name="category" class="field" style="flex:1">
                 ${INCOME_CATEGORIES.map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join("")}
               </select>
-              <input name="date" class="field" type="date" style="width:auto" value="${esc(ui.today)}" required>
+              <input name="date" type="hidden" value="${esc(ui.today)}" required>
+              <button type="button" class="time-trigger-btn tabular" data-pick-tx-date aria-label="Choose income date">
+                ${icon("Calendar", 14)}
+                <span>${esc(formatShortDate(ui.today))}</span>
+              </button>
             </div>
             <button type="submit" class="btn primary">Save income</button>
           </form>
@@ -151,7 +161,11 @@ export function renderMoneyView(container, store) {
               <select name="category" class="field" style="flex:1">
                 ${EXPENSE_CATEGORIES.map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join("")}
               </select>
-              <input name="date" class="field" type="date" style="width:auto" value="${esc(ui.today)}" required>
+              <input name="date" type="hidden" value="${esc(ui.today)}" required>
+              <button type="button" class="time-trigger-btn tabular" data-pick-tx-date aria-label="Choose expense date">
+                ${icon("Calendar", 14)}
+                <span>${esc(formatShortDate(ui.today))}</span>
+              </button>
             </div>
             <button type="submit" class="btn primary">Save expense</button>
           </form>
@@ -212,6 +226,22 @@ export function renderMoneyView(container, store) {
       const [formId, val] = btn.dataset.fillAmount.split("|");
       const inp = container.querySelector(`#${formId} [name='amount']`);
       if (inp) inp.value = val;
+    });
+  });
+
+  container.querySelectorAll("[data-pick-tx-date]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const form = btn.closest("form");
+      const inp = form?.querySelector("[name='date']");
+      store.openDatePicker?.({
+        title: "Choose transaction date",
+        initialValue: inp?.value || ui.today,
+        onConfirm: (dateKey) => {
+          if (inp && dateKey) inp.value = dateKey;
+          const span = btn.querySelector("span");
+          if (span && dateKey) span.textContent = formatShortDate(dateKey);
+        },
+      });
     });
   });
 

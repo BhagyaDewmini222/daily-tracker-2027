@@ -21,8 +21,7 @@
   "plugins": {
     "LocalNotifications": {
       "smallIcon": "ic_stat_mina",
-      "iconColor": "#9333EA",
-      "sound": "default"
+      "iconColor": "#9333EA"
     },
     "StatusBar": {
       "overlaysWebView": false,

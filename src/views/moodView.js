@@ -8,6 +8,7 @@ import { MOOD_OPTIONS } from "../domain/templates.js";
 import { formatReadableDate, formatShortDate } from "../utils/date.js";
 import { esc } from "../utils/format.js";
 import { D1_MOOD_FACES, icon, renderMoodFaceSvg } from "./icons.js";
+import { formatMonthKeyLabel } from "./timePicker.js";
 
 export function renderMoodView(container, store) {
   const { state, ui } = store;
@@ -24,9 +25,10 @@ export function renderMoodView(container, store) {
           <p class="small muted" style="margin:0">How are you feeling on ${esc(formatReadableDate(ui.selectedDate))}?</p>
         </div>
         <div class="actions">
-          <input type="date" id="moodDatePick" class="field" style="width:auto" value="${esc(
-            ui.selectedDate
-          )}" aria-label="Select mood date">
+          <button type="button" id="moodDatePickBtn" class="time-trigger-btn tabular" aria-label="Select mood date">
+            ${icon("Calendar", 15)}
+            <span>${esc(formatShortDate(ui.selectedDate))}</span>
+          </button>
           ${
             ui.selectedDate !== ui.today
               ? `<button type="button" class="btn small" data-action="mood-today">Today</button>`
@@ -75,9 +77,10 @@ export function renderMoodView(container, store) {
             </div>
           </div>
           <div class="actions">
-            <input type="month" id="moodMonthPick" class="field" style="width:auto" value="${
-              monthFilter === "all" ? "" : esc(monthFilter)
-            }" aria-label="Filter mood by month">
+            <button type="button" id="moodMonthPickBtn" class="time-trigger-btn tabular" aria-label="Filter mood by month">
+              ${icon("Calendar", 14)}
+              <span>${esc(formatMonthKeyLabel(monthFilter))}</span>
+            </button>
             <button type="button" class="btn small ${
               monthFilter === "all" ? "primary" : ""
             }" data-action="mood-all">All time</button>
@@ -122,8 +125,14 @@ export function renderMoodView(container, store) {
     </div>
   `;
 
-  container.querySelector("#moodDatePick")?.addEventListener("change", (e) => {
-    if (e.target.value) store.selectDate(e.target.value);
+  container.querySelector("#moodDatePickBtn")?.addEventListener("click", () => {
+    store.openDatePicker?.({
+      title: "Select mood date",
+      initialValue: ui.selectedDate,
+      onConfirm: (dateKey) => {
+        if (dateKey) store.selectDate(dateKey);
+      },
+    });
   });
 
   container.querySelector("[data-action='mood-today']")?.addEventListener("click", () => store.jumpToToday());
@@ -132,8 +141,15 @@ export function renderMoodView(container, store) {
     btn.addEventListener("click", () => store.setMood(btn.dataset.pickMood, ui.selectedDate));
   });
 
-  container.querySelector("#moodMonthPick")?.addEventListener("change", (e) => {
-    store.setMoodMonthFilter(e.target.value || "all");
+  container.querySelector("#moodMonthPickBtn")?.addEventListener("click", () => {
+    store.openMonthPicker?.({
+      title: "Filter moods by month",
+      initialValue: monthFilter,
+      allowAllTime: true,
+      onConfirm: (monthKey) => {
+        store.setMoodMonthFilter(monthKey || "all");
+      },
+    });
   });
 
   container.querySelector("[data-action='mood-all']")?.addEventListener("click", () => {

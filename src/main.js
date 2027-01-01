@@ -147,6 +147,8 @@ function boot() {
   const permWizard = new PermissionOnboardingModal(els.permissionModalEl, store);
   store.ui.pwa = pwa.getState();
   store.openTimePicker = (opts) => timePicker.open(opts);
+  store.openDatePicker = (opts) => timePicker.open({ ...opts, mode: "date" });
+  store.openMonthPicker = (opts) => timePicker.open({ ...opts, mode: "month" });
   store.openPermissionWizard = () => permWizard.show();
   store.triggerInstallApp = async () => {
     const res = await pwa.triggerInstall();

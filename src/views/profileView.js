@@ -25,6 +25,7 @@ import {
   fireBrowserNotification,
   getBackgroundNotificationCapabilities,
   getNotificationPermission,
+  openNativeExactAlarmSettings,
   playCatBellChime,
   requestNotificationPermission,
   scheduleBackgroundTestNotification,
@@ -153,6 +154,9 @@ export function renderProfileView(container, store) {
             <button type="button" class="btn small" id="testMinaNotifBtn">Test now</button>
             <button type="button" class="btn small" id="testBgNotifBtn" title="Fires a real OS notification in 5s — minimize the app to test!">
               Test in 5s (Background)
+            </button>
+            <button type="button" class="btn small ghost hidden" id="fixExactAlarmBtn" title="Allow Android exact alarms so reminders fire on the exact second even in sleep mode">
+              ⏰ Exact Alarms
             </button>
             <button type="button" class="btn small ghost" id="openPermWizardBtn">Permissions</button>
           </div>
@@ -379,8 +383,12 @@ export function renderProfileView(container, store) {
   getBackgroundNotificationCapabilities().then((cap) => {
     const el = container.querySelector("#bgNotifStatusText");
     const reqBtn = container.querySelector("#reqOsNotifBtn");
+    const exactBtn = container.querySelector("#fixExactAlarmBtn");
     if (reqBtn && cap.permission === "granted") {
       reqBtn.textContent = "✓ Device Alerts On";
+    }
+    if (exactBtn && cap.nativeAndroid && cap.exactAlarm && cap.exactAlarm !== "granted") {
+      exactBtn.classList.remove("hidden");
     }
     if (!el) return;
     if (!cap.supported) {
@@ -390,8 +398,12 @@ export function renderProfileView(container, store) {
         ? "Tap 'Enable Device Alerts' to activate native Android alarms (fires even when MY 2027 is closed!)."
         : "Tap 'Enable Device Alerts' to connect MY 2027 to your phone/PC notification center (install to Home Screen first on iPhone/iPad).";
     } else {
+      const exactNote =
+        cap.nativeAndroid && cap.exactAlarm && cap.exactAlarm !== "granted"
+          ? " · ⚠ Tap '⏰ Exact Alarms' so Android fires on the exact second in Doze mode!"
+          : "";
       const bgMode = cap.nativeAndroid
-        ? "Native Android AlarmManager active ✓ (works even when app is closed!)"
+        ? `Native Android AlarmManager active ✓ (${cap.pendingCount || 0} background alarms armed)${exactNote}`
         : cap.periodicSyncActive
           ? "Periodic Background Sync active ✓"
           : cap.swReady
@@ -399,6 +411,12 @@ export function renderProfileView(container, store) {
             : "Browser alerts active ✓";
       el.textContent = `${bgMode} · Tap 'Test in 5s (Background)' and minimize the app to verify live device delivery!`;
     }
+  });
+
+  container.querySelector("#fixExactAlarmBtn")?.addEventListener("click", async () => {
+    await openNativeExactAlarmSettings();
+    await syncScheduleToServiceWorker(store.state, store.ui);
+    store.notifyToast("Opened Android Exact Alarm settings ✓");
   });
 
   container.querySelector("#testMinaNotifBtn")?.addEventListener("click", async () => {

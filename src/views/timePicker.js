@@ -1,14 +1,20 @@
 /**
- * Rebuilt Zero-Flicker, Pointer-Draggable, Motioned Witch-Cat Arcane Time Picker.
- * Fixes ALL previous bugs:
- * - Mounts modal DOM ONCE on open() and patches only changed properties (zero re-animation flash!)
- * - Continuous 360° touch & mouse drag on the 240px SVG Clock Dial (`setPointerCapture`)
- * - Shortest-path cumulative hand rotation (crossing 12 o'clock never spins backward!)
- * - Smooth glowing arc trail + auto-transition from Hour -> Minute on release
- * - Draggable fine-tune minute scrubber + quick presets + full keyboard accessibility
+ * Rebuilt Zero-Flicker, Pointer-Draggable, Motioned Witch-Cat Arcane Date & Time Picker.
+ * Supports ALL 4 app picker modes — ZERO ugly native browser date/time/month popups anywhere!
+ * - `mode: "timetable"` : Draggable 360° SVG Clock Dial + optional Start/End range + minute scrubber
+ * - `mode: "datetime"`  : Dual-tab Custom Arcane Calendar Grid + Draggable 360° Clock Dial
+ * - `mode: "date"`      : Custom Motioned Witch Calendar Grid + Year/Month switcher + quick presets + optional Clear
+ * - `mode: "month"`     : Custom 12-Month Arcane Grimoire Grid + Year switcher + "All time" quick option
  */
 
-import { addDays, formatShortDate, isValidDateKey, todayKey } from "../utils/date.js";
+import {
+  addDays,
+  formatMonthTitle,
+  formatShortDate,
+  isValidDateKey,
+  parseDateKey,
+  todayKey,
+} from "../utils/date.js";
 import { esc } from "../utils/format.js";
 import { decorateSpookyBranches } from "./branchBorders.js";
 import { icon } from "./icons.js";
@@ -16,6 +22,9 @@ import { icon } from "./icons.js";
 /* -------------------------------------------------------------------------- */
 /*  Pure Math, Parsing & Formatting Helpers (100% Unit-Testable)              */
 /* -------------------------------------------------------------------------- */
+
+export const SHORT_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+export const WEEKDAY_HEADERS = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
 
 export function pad2(n) {
   return String(n).padStart(2, "0");
@@ -49,6 +58,44 @@ export function formatTimeRange(start, end) {
     return `${sTime}–${eTime} ${end.period}`;
   }
   return `${sTime} ${start.period}–${eTime} ${end.period}`;
+}
+
+export function formatMonthKeyLabel(monthKey) {
+  if (!monthKey || monthKey === "all") return "All time";
+  const m = String(monthKey).match(/^(\d{4})-(\d{2})$/);
+  if (!m) return String(monthKey);
+  const y = Number(m[1]);
+  const mo = Number(m[2]) - 1;
+  if (mo < 0 || mo > 11) return String(monthKey);
+  return formatMonthTitle(y, mo);
+}
+
+/**
+ * Pure 42-cell calendar grid builder for the custom Arcane Date Picker.
+ */
+export function buildArcaneCalendarCells(year, monthIndex) {
+  const firstDow = new Date(year, monthIndex, 1).getDay();
+  const daysInMonth = new Date(year, monthIndex + 1, 0).getDate();
+  const prevDays = new Date(year, monthIndex, 0).getDate();
+  const cells = [];
+
+  for (let i = firstDow - 1; i >= 0; i--) {
+    const d = prevDays - i;
+    const dt = new Date(year, monthIndex - 1, d);
+    const dk = `${dt.getFullYear()}-${pad2(dt.getMonth() + 1)}-${pad2(dt.getDate())}`;
+    cells.push({ dateKey: dk, day: d, outside: true });
+  }
+  for (let d = 1; d <= daysInMonth; d++) {
+    const dk = `${year}-${pad2(monthIndex + 1)}-${pad2(d)}`;
+    cells.push({ dateKey: dk, day: d, outside: false });
+  }
+  let nextDay = 1;
+  while (cells.length % 7 !== 0 || cells.length < 35) {
+    const dt = new Date(year, monthIndex + 1, nextDay++);
+    const dk = `${dt.getFullYear()}-${pad2(dt.getMonth() + 1)}-${pad2(dt.getDate())}`;
+    cells.push({ dateKey: dk, day: dt.getDate(), outside: true });
+  }
+  return cells;
 }
 
 /**
@@ -159,7 +206,7 @@ export function getTimeAura(hour12, period) {
 }
 
 /* -------------------------------------------------------------------------- */
-/*  Persistent-DOM Draggable Arcane Time Picker Controller                    */
+/*  Persistent-DOM Draggable Arcane Date & Time Picker Controller             */
 /* -------------------------------------------------------------------------- */
 
 const TIMETABLE_PRESETS = [
@@ -201,20 +248,65 @@ export class ArcaneTimePicker {
 
   open({
     mode = "timetable",
-    title = "Choose ritual time",
+    title = "",
     initialValue = "",
+    allowClear = false,
+    allowAllTime = false,
     onConfirm = () => {},
   }) {
     if (!this.modalEl) return;
     this.previousFocus = document.activeElement;
     const today = todayKey();
+    const todayParsed = parseDateKey(today);
 
-    if (mode === "datetime") {
+    if (mode === "date") {
+      const valid = isValidDateKey(initialValue) ? initialValue : today;
+      const p = parseDateKey(valid);
+      this.state = {
+        mode: "date",
+        title: title || "Choose arcane date",
+        dateKey: isValidDateKey(initialValue) ? initialValue : today,
+        calYear: p.year,
+        calMonth: p.monthIndex,
+        allowClear: Boolean(allowClear),
+        start: { hour12: 8, minute: 0, period: "AM" },
+        hasEnd: false,
+        end: { hour12: 9, minute: 0, period: "AM" },
+        activeTarget: "start",
+        step: "hour",
+        datetimeTab: "date",
+        onConfirm,
+      };
+    } else if (mode === "month") {
+      const m = typeof initialValue === "string" ? initialValue.match(/^(\d{4})-(\d{2})$/) : null;
+      const year = m ? Number(m[1]) : todayParsed.year;
+      const monthIdx = m ? Math.min(11, Math.max(0, Number(m[2]) - 1)) : todayParsed.monthIndex;
+      this.state = {
+        mode: "month",
+        title: title || "Choose month",
+        monthKey: m ? `${year}-${pad2(monthIdx + 1)}` : initialValue === "all" ? "all" : `${year}-${pad2(monthIdx + 1)}`,
+        calYear: year,
+        calMonth: monthIdx,
+        allowAllTime: Boolean(allowAllTime),
+        dateKey: today,
+        start: { hour12: 8, minute: 0, period: "AM" },
+        hasEnd: false,
+        end: { hour12: 9, minute: 0, period: "AM" },
+        activeTarget: "start",
+        step: "hour",
+        datetimeTab: "date",
+        onConfirm,
+      };
+    } else if (mode === "datetime") {
       const parsed = fromDatetimeLocal(initialValue, today);
+      const p = parseDateKey(parsed.dateKey);
       this.state = {
         mode: "datetime",
-        title,
+        title: title || "Schedule date & time",
         dateKey: parsed.dateKey,
+        calYear: p.year,
+        calMonth: p.monthIndex,
+        datetimeTab: "time",
         start: { hour12: parsed.hour12, minute: parsed.minute, period: parsed.period },
         hasEnd: false,
         end: { hour12: parsed.hour12, minute: parsed.minute, period: parsed.period },
@@ -226,8 +318,11 @@ export class ArcaneTimePicker {
       const parsed = parseTimeString(initialValue);
       this.state = {
         mode: "timetable",
-        title,
+        title: title || "Choose ritual time",
         dateKey: today,
+        calYear: todayParsed.year,
+        calMonth: todayParsed.monthIndex,
+        datetimeTab: "time",
         start: parsed.start,
         hasEnd: parsed.hasEnd,
         end: parsed.end,
@@ -242,7 +337,7 @@ export class ArcaneTimePicker {
     document.addEventListener("keydown", this.onKeyDownBound);
     document.body.classList.add("scroll-locked");
 
-    // Mount DOM ONCE — zero innerHTML wipes while open!
+    // Mount DOM ONCE — zero flicker while interacting!
     this.mountDom();
     this.syncDom({ animateHand: false });
     this.refs.closeBtn?.focus();
@@ -265,16 +360,22 @@ export class ArcaneTimePicker {
     this.previousFocus = null;
   }
 
-  confirm() {
+  confirm(overrideValue = undefined) {
     if (!this.state) return;
     const st = this.state;
     const cb = st.onConfirm;
-    const formatted =
-      st.mode === "datetime"
-        ? toDatetimeLocal(st.dateKey, st.start.hour12, st.start.minute, st.start.period)
-        : st.hasEnd
-        ? formatTimeRange(st.start, st.end)
-        : formatTimeRange(st.start, null);
+    let formatted = overrideValue;
+    if (formatted === undefined) {
+      if (st.mode === "date") {
+        formatted = st.dateKey;
+      } else if (st.mode === "month") {
+        formatted = st.monthKey;
+      } else if (st.mode === "datetime") {
+        formatted = toDatetimeLocal(st.dateKey, st.start.hour12, st.start.minute, st.start.period);
+      } else {
+        formatted = st.hasEnd ? formatTimeRange(st.start, st.end) : formatTimeRange(st.start, null);
+      }
+    }
     this.close();
     cb(formatted);
   }
@@ -291,7 +392,10 @@ export class ArcaneTimePicker {
       this.confirm();
       return;
     }
-    if (e.key === "ArrowUp" || e.key === "ArrowDown" || e.key === "ArrowLeft" || e.key === "ArrowRight") {
+    if (
+      (this.state.mode === "timetable" || (this.state.mode === "datetime" && this.state.datetimeTab === "time")) &&
+      (e.key === "ArrowUp" || e.key === "ArrowDown" || e.key === "ArrowLeft" || e.key === "ArrowRight")
+    ) {
       if (document.activeElement?.tagName === "INPUT") return;
       e.preventDefault();
       const slot = this.currentSlot();
@@ -309,7 +413,12 @@ export class ArcaneTimePicker {
     const st = this.state;
     const today = todayKey();
     const tomorrow = addDays(today, 1);
-    const plus2 = addDays(today, 2);
+    const plus7 = addDays(today, 7);
+    const plus30 = addDays(today, 30);
+
+    const isTimeMode = st.mode === "timetable" || st.mode === "datetime";
+    const isDateCapable = st.mode === "date" || st.mode === "datetime";
+    const isMonthMode = st.mode === "month";
 
     const nodesHtml = Array.from({ length: 12 }, (_, idx) => {
       const rad = ((idx * 30 - 90) * Math.PI) / 180;
@@ -320,44 +429,65 @@ export class ArcaneTimePicker {
       )}px" data-tp-idx="${idx}"></button>`;
     }).join("");
 
-    this.modalEl.classList.remove("hidden");
-    this.modalEl.setAttribute("aria-hidden", "false");
-    this.modalEl.innerHTML = `
-      <div class="overlay-backdrop" data-tp-close></div>
-      <div class="tp-dialog" id="tpDialog" role="dialog" aria-modal="true" aria-labelledby="tpTitle">
-        <div class="tp-header">
-          <div>
-            <div class="tp-aura-tag" id="tpAuraTag"></div>
-            <h2 id="tpTitle" class="card-title" style="margin-top:3px">${esc(st.title)}</h2>
-          </div>
-          <button type="button" class="icon-btn" id="tpCloseBtn" data-tp-close aria-label="Close time picker">${icon(
-            "Close",
-            16
-          )}</button>
+    const calendarBlockHtml = `
+      <div class="tp-cal-panel ${st.mode === "datetime" && st.datetimeTab !== "date" ? "hidden" : ""}" id="tpCalPanel">
+        <div class="tp-cal-nav">
+          <button type="button" class="icon-btn" id="tpCalPrevYear" aria-label="Previous year">«</button>
+          <button type="button" class="icon-btn" id="tpCalPrevMonth" aria-label="Previous month">${icon("Back", 15)}</button>
+          <strong class="tp-cal-title" id="tpCalTitle"></strong>
+          <button type="button" class="icon-btn" id="tpCalNextMonth" aria-label="Next month">${icon("ChevronRight", 15)}</button>
+          <button type="button" class="icon-btn" id="tpCalNextYear" aria-label="Next year">»</button>
         </div>
+        <div class="tp-cal-weekdays">
+          ${WEEKDAY_HEADERS.map((w) => `<span>${w}</span>`).join("")}
+        </div>
+        <div class="tp-cal-grid" id="tpCalGrid"></div>
+        <div class="tp-presets" style="margin-top:10px">
+          <button type="button" class="tp-chip" data-tp-date="${today}">Today</button>
+          <button type="button" class="tp-chip" data-tp-date="${tomorrow}">Tomorrow</button>
+          <button type="button" class="tp-chip" data-tp-date="${plus7}">+1 Week</button>
+          <button type="button" class="tp-chip" data-tp-date="${plus30}">+1 Month</button>
+        </div>
+      </div>
+    `;
 
+    const monthBlockHtml = `
+      <div class="tp-month-panel" id="tpMonthPanel">
+        <div class="tp-cal-nav">
+          <button type="button" class="icon-btn" id="tpMonthPrevYear" aria-label="Previous year">${icon("Back", 15)}</button>
+          <strong class="tp-cal-title tabular" id="tpMonthYearTitle"></strong>
+          <button type="button" class="icon-btn" id="tpMonthNextYear" aria-label="Next year">${icon("ChevronRight", 15)}</button>
+        </div>
+        <div class="tp-month-grid" id="tpMonthGrid">
+          ${SHORT_MONTHS.map(
+            (m, idx) => `<button type="button" class="tp-month-cell" data-tp-month-idx="${idx}">${m}</button>`
+          ).join("")}
+        </div>
         ${
-          st.mode === "datetime"
-            ? `
-            <div class="tp-date-bar">
-              <div class="actions" style="gap:6px">
-                <button type="button" class="btn small" data-tp-date="${today}">Today</button>
-                <button type="button" class="btn small" data-tp-date="${tomorrow}">Tomorrow</button>
-                <button type="button" class="btn small" data-tp-date="${plus2}">+2 days</button>
-              </div>
-              <input type="date" id="tpCustomDate" class="field" style="width:auto;min-height:36px;padding:5px 10px" aria-label="Choose date">
-            </div>`
-            : `
-            <div class="tp-range-bar">
-              <div class="actions" style="gap:6px">
-                <button type="button" class="btn small" id="tpStartBtn" data-tp-target="start"></button>
-                <button type="button" class="btn small hidden" id="tpEndBtn" data-tp-target="end"></button>
-              </div>
-              <button type="button" class="link-btn xs" id="tpToggleEndBtn"></button>
-            </div>`
+          st.allowAllTime
+            ? `<div class="tp-presets" style="margin-top:10px">
+                <button type="button" class="tp-chip" id="tpMonthAllBtn">✦ All time</button>
+                <button type="button" class="tp-chip" id="tpMonthThisBtn">This month</button>
+              </div>`
+            : ""
+        }
+      </div>
+    `;
+
+    const timeBlockHtml = `
+      <div class="tp-time-panel ${st.mode === "datetime" && st.datetimeTab !== "time" ? "hidden" : ""}" id="tpTimePanel">
+        ${
+          st.mode === "timetable"
+            ? `<div class="tp-range-bar">
+                <div class="actions" style="gap:6px">
+                  <button type="button" class="btn small" id="tpStartBtn" data-tp-target="start"></button>
+                  <button type="button" class="btn small hidden" id="tpEndBtn" data-tp-target="end"></button>
+                </div>
+                <button type="button" class="link-btn xs" id="tpToggleEndBtn"></button>
+              </div>`
+            : ""
         }
 
-        <!-- Interactive Digital Readout -->
         <div class="tp-readout-row">
           <div class="tp-digits">
             <button type="button" class="tp-digit-btn tabular" id="tpHourDigit" data-tp-step="hour" aria-label="Select hour"></button>
@@ -370,7 +500,6 @@ export class ArcaneTimePicker {
           </div>
         </div>
 
-        <!-- Continuous Pointer-Draggable 360° Arcane Clock Dial -->
         <div class="tp-dial-shell" id="tpDialShell" role="slider" aria-label="Drag around the arcane clock dial to select time">
           <svg class="tp-dial-svg" width="${DIAL_SIZE}" height="${DIAL_SIZE}" viewBox="0 0 ${DIAL_SIZE} ${DIAL_SIZE}" aria-hidden="true">
             <defs>
@@ -385,13 +514,11 @@ export class ArcaneTimePicker {
             </defs>
             <circle cx="${DIAL_CENTER}" cy="${DIAL_CENTER}" r="112" fill="url(#tpGlow)" stroke="#5b21b6" stroke-opacity="0.65" stroke-width="1.5"/>
             <circle cx="${DIAL_CENTER}" cy="${DIAL_CENTER}" r="102" fill="none" stroke="#2d1a52" stroke-width="4"/>
-            <!-- Animated Glowing Arc Trail -->
             <circle id="tpArcTrail" cx="${DIAL_CENTER}" cy="${DIAL_CENTER}" r="102" fill="none"
               stroke="url(#tpArcGrad)" stroke-width="4" stroke-linecap="round"
               stroke-dasharray="${ARC_CIRC.toFixed(1)}" stroke-dashoffset="${ARC_CIRC.toFixed(1)}"
               transform="rotate(-90 ${DIAL_CENTER} ${DIAL_CENTER})"/>
             <circle cx="${DIAL_CENTER}" cy="${DIAL_CENTER}" r="60" fill="none" stroke="#a855f7" stroke-opacity="0.2" stroke-dasharray="3 5"/>
-            <!-- Sweeping Animated Arcane Hand -->
             <g class="tp-hand-group" id="tpHandGroup">
               <line x1="${DIAL_CENTER}" y1="${DIAL_CENTER}" x2="${DIAL_CENTER}" y2="34" stroke="#d8b4fe" stroke-width="2.6" stroke-linecap="round"/>
               <circle cx="${DIAL_CENTER}" cy="30" r="17" fill="#7c3aed" fill-opacity="0.36" stroke="#e879f9" stroke-width="1.7"/>
@@ -403,12 +530,10 @@ export class ArcaneTimePicker {
           <div class="tp-drag-hint xs muted" id="tpDragHint">Drag dial</div>
         </div>
 
-        <!-- Draggable Fine-Tune Minute Scrubber Track -->
         <div class="tp-scrubber" id="tpScrubber" aria-label="Drag horizontally to fine-tune minutes">
           <span class="xs muted">◀ Drag to scrub minutes ▶</span>
         </div>
 
-        <!-- Fine Minute Steppers -->
         <div class="row" style="justify-content:center;gap:6px;margin-top:8px">
           <button type="button" class="btn small" data-tp-nudge="-15">-15m</button>
           <button type="button" class="btn small" data-tp-nudge="-5">-5m</button>
@@ -417,7 +542,6 @@ export class ArcaneTimePicker {
           <button type="button" class="btn small" data-tp-nudge="5">+5m</button>
         </div>
 
-        <!-- Quick Presets -->
         <div class="tp-presets">
           ${
             st.mode === "datetime"
@@ -433,29 +557,70 @@ export class ArcaneTimePicker {
                 ).join("")
           }
         </div>
+      </div>
+    `;
+
+    this.modalEl.classList.remove("hidden");
+    this.modalEl.setAttribute("aria-hidden", "false");
+    this.modalEl.innerHTML = `
+      <div class="overlay-backdrop" data-tp-close></div>
+      <div class="tp-dialog" id="tpDialog" role="dialog" aria-modal="true" aria-labelledby="tpTitle">
+        <div class="tp-header">
+          <div>
+            <div class="tp-aura-tag" id="tpAuraTag"></div>
+            <h2 id="tpTitle" class="card-title" style="margin-top:3px">${esc(st.title)}</h2>
+          </div>
+          <button type="button" class="icon-btn" id="tpCloseBtn" data-tp-close aria-label="Close picker">${icon(
+            "Close",
+            16
+          )}</button>
+        </div>
+
+        ${
+          st.mode === "datetime"
+            ? `<div class="tp-mode-tabs" role="tablist">
+                <button type="button" class="tp-tab-btn" id="tpTabDate" data-tp-tab="date">${icon("Calendar", 14)} <span id="tpTabDateLbl"></span></button>
+                <button type="button" class="tp-tab-btn" id="tpTabTime" data-tp-tab="time">${icon("Clock", 14)} <span id="tpTabTimeLbl"></span></button>
+              </div>`
+            : ""
+        }
+
+        ${isDateCapable ? calendarBlockHtml : ""}
+        ${isMonthMode ? monthBlockHtml : ""}
+        ${isTimeMode ? timeBlockHtml : ""}
 
         <div class="tp-footer">
           <span class="xs muted tabular" id="tpPreviewText"></span>
           <div class="actions">
+            ${st.mode === "date" && st.allowClear ? `<button type="button" class="btn small ghost" id="tpClearBtn">Clear</button>` : ""}
             <button type="button" class="btn small" data-tp-close>Cancel</button>
-            <button type="button" class="btn small primary" id="tpConfirmBtn">${icon("Check", 14)} Set time</button>
+            <button type="button" class="btn small primary" id="tpConfirmBtn">${icon("Check", 14)} ${
+              st.mode === "date" ? "Set date" : st.mode === "month" ? "Set month" : "Set time"
+            }</button>
           </div>
         </div>
       </div>
     `;
 
-    // Apply Spooky Branch Borders ONCE onto the modal & buttons
     decorateSpookyBranches(this.modalEl);
 
-    // Cache DOM refs for zero-flicker 60fps updates
     this.refs = {
       dialog: this.modalEl.querySelector("#tpDialog"),
       auraTag: this.modalEl.querySelector("#tpAuraTag"),
       closeBtn: this.modalEl.querySelector("#tpCloseBtn"),
+      tabDate: this.modalEl.querySelector("#tpTabDate"),
+      tabTime: this.modalEl.querySelector("#tpTabTime"),
+      tabDateLbl: this.modalEl.querySelector("#tpTabDateLbl"),
+      tabTimeLbl: this.modalEl.querySelector("#tpTabTimeLbl"),
+      calPanel: this.modalEl.querySelector("#tpCalPanel"),
+      calTitle: this.modalEl.querySelector("#tpCalTitle"),
+      calGrid: this.modalEl.querySelector("#tpCalGrid"),
+      monthYearTitle: this.modalEl.querySelector("#tpMonthYearTitle"),
+      monthCells: [...this.modalEl.querySelectorAll("[data-tp-month-idx]")],
+      timePanel: this.modalEl.querySelector("#tpTimePanel"),
       startBtn: this.modalEl.querySelector("#tpStartBtn"),
       endBtn: this.modalEl.querySelector("#tpEndBtn"),
       toggleEndBtn: this.modalEl.querySelector("#tpToggleEndBtn"),
-      customDate: this.modalEl.querySelector("#tpCustomDate"),
       dateBtns: [...this.modalEl.querySelectorAll("[data-tp-date]")],
       hourDigit: this.modalEl.querySelector("#tpHourDigit"),
       minDigit: this.modalEl.querySelector("#tpMinDigit"),
@@ -483,7 +648,87 @@ export class ArcaneTimePicker {
       el.addEventListener("click", () => this.close());
     });
     this.modalEl.querySelector("#tpConfirmBtn")?.addEventListener("click", () => this.confirm());
+    this.modalEl.querySelector("#tpClearBtn")?.addEventListener("click", () => this.confirm(""));
 
+    // Datetime tabs (Custom Arcane Calendar <-> Draggable Clock)
+    this.modalEl.querySelectorAll("[data-tp-tab]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        st.datetimeTab = btn.dataset.tpTab;
+        this.syncDom({ animateHand: false });
+      });
+    });
+
+    // Calendar navigation (Date & Datetime modes)
+    const shiftCal = (dMonth, dYear = 0) => {
+      const dt = new Date(st.calYear + dYear, st.calMonth + dMonth, 1);
+      st.calYear = dt.getFullYear();
+      st.calMonth = dt.getMonth();
+      this.syncDom({ animateHand: false });
+    };
+    this.modalEl.querySelector("#tpCalPrevYear")?.addEventListener("click", () => shiftCal(0, -1));
+    this.modalEl.querySelector("#tpCalNextYear")?.addEventListener("click", () => shiftCal(0, 1));
+    this.modalEl.querySelector("#tpCalPrevMonth")?.addEventListener("click", () => shiftCal(-1, 0));
+    this.modalEl.querySelector("#tpCalNextMonth")?.addEventListener("click", () => shiftCal(1, 0));
+
+    // Delegated click on calendar day grid
+    this.refs.calGrid?.addEventListener("click", (e) => {
+      const cell = e.target.closest("[data-cal-day]");
+      if (!cell) return;
+      const dk = cell.dataset.calDay;
+      if (!isValidDateKey(dk)) return;
+      st.dateKey = dk;
+      const p = parseDateKey(dk);
+      st.calYear = p.year;
+      st.calMonth = p.monthIndex;
+      if (st.mode === "datetime") {
+        // Auto-flip back to Clock Dial after picking a date!
+        st.datetimeTab = "time";
+      }
+      this.syncDom({ animateHand: false });
+    });
+
+    // Month Picker controls
+    this.modalEl.querySelector("#tpMonthPrevYear")?.addEventListener("click", () => {
+      st.calYear -= 1;
+      this.syncDom({ animateHand: false });
+    });
+    this.modalEl.querySelector("#tpMonthNextYear")?.addEventListener("click", () => {
+      st.calYear += 1;
+      this.syncDom({ animateHand: false });
+    });
+    this.refs.monthCells.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const idx = Number(btn.dataset.tpMonthIdx);
+        st.calMonth = idx;
+        st.monthKey = `${st.calYear}-${pad2(idx + 1)}`;
+        this.syncDom({ animateHand: false });
+      });
+    });
+    this.modalEl.querySelector("#tpMonthAllBtn")?.addEventListener("click", () => {
+      st.monthKey = "all";
+      this.confirm("all");
+    });
+    this.modalEl.querySelector("#tpMonthThisBtn")?.addEventListener("click", () => {
+      const p = parseDateKey(today);
+      st.calYear = p.year;
+      st.calMonth = p.monthIndex;
+      st.monthKey = `${p.year}-${pad2(p.monthIndex + 1)}`;
+      this.syncDom({ animateHand: false });
+    });
+
+    // Date quick chips
+    this.refs.dateBtns.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        st.dateKey = btn.dataset.tpDate;
+        const p = parseDateKey(st.dateKey);
+        st.calYear = p.year;
+        st.calMonth = p.monthIndex;
+        if (st.mode === "datetime") st.datetimeTab = "time";
+        this.syncDom({ animateHand: false });
+      });
+    });
+
+    // Time controls (Timetable & Datetime modes)
     this.refs.hourDigit?.addEventListener("click", () => {
       st.step = "hour";
       this.syncDom({ animateHand: true });
@@ -492,7 +737,6 @@ export class ArcaneTimePicker {
       st.step = "minute";
       this.syncDom({ animateHand: true });
     });
-
     this.refs.amBtn?.addEventListener("click", () => {
       this.currentSlot().period = "AM";
       this.syncDom({ animateHand: true });
@@ -502,7 +746,6 @@ export class ArcaneTimePicker {
       this.syncDom({ animateHand: true });
     });
 
-    // Range start / end buttons
     this.refs.startBtn?.addEventListener("click", () => {
       st.activeTarget = "start";
       st.step = "hour";
@@ -527,96 +770,82 @@ export class ArcaneTimePicker {
       this.syncDom({ animateHand: true });
     });
 
-    // Date quick buttons
-    this.refs.dateBtns.forEach((btn) => {
-      btn.addEventListener("click", () => {
-        st.dateKey = btn.dataset.tpDate;
-        this.syncDom({ animateHand: false });
+    if (this.refs.dialShell) {
+      const applyDialPointer = (clientX, clientY, liveContinuous) => {
+        const rect = this.refs.dialShell.getBoundingClientRect();
+        const dx = clientX - (rect.left + rect.width / 2);
+        const dy = clientY - (rect.top + rect.height / 2);
+        const res = pointerOffsetToDial(dx, dy, st.step);
+        const slot = this.currentSlot();
+        if (st.step === "hour") {
+          slot.hour12 = res.value;
+        } else {
+          slot.minute = res.value;
+        }
+        const targetDeg = liveContinuous ? res.deg : res.snappedDeg;
+        this.visualAngle = shortestAngle(this.visualAngle, targetDeg);
+        this.syncDom({ animateHand: !liveContinuous, overrideAngle: this.visualAngle });
+      };
+
+      this.refs.dialShell.addEventListener("pointerdown", (e) => {
+        e.preventDefault();
+        this.draggingDial = true;
+        this.refs.dialShell.classList.add("dragging");
+        this.refs.dialShell.setPointerCapture?.(e.pointerId);
+        applyDialPointer(e.clientX, e.clientY, true);
       });
-    });
-    this.refs.customDate?.addEventListener("change", (e) => {
-      if (isValidDateKey(e.target.value)) {
-        st.dateKey = e.target.value;
-        this.syncDom({ animateHand: false });
-      }
-    });
 
-    // Continuous 360° Pointer-Draggable Dial (Touch + Mouse!)
-    const applyDialPointer = (clientX, clientY, liveContinuous) => {
-      const rect = this.refs.dialShell.getBoundingClientRect();
-      const dx = clientX - (rect.left + rect.width / 2);
-      const dy = clientY - (rect.top + rect.height / 2);
-      const res = pointerOffsetToDial(dx, dy, st.step);
-      const slot = this.currentSlot();
-      if (st.step === "hour") {
-        slot.hour12 = res.value;
-      } else {
-        slot.minute = res.value;
-      }
-      const targetDeg = liveContinuous ? res.deg : res.snappedDeg;
-      this.visualAngle = shortestAngle(this.visualAngle, targetDeg);
-      this.syncDom({ animateHand: !liveContinuous, overrideAngle: this.visualAngle });
-    };
+      this.refs.dialShell.addEventListener("pointermove", (e) => {
+        if (!this.draggingDial) return;
+        applyDialPointer(e.clientX, e.clientY, true);
+      });
 
-    this.refs.dialShell?.addEventListener("pointerdown", (e) => {
-      e.preventDefault();
-      this.draggingDial = true;
-      this.refs.dialShell.classList.add("dragging");
-      this.refs.dialShell.setPointerCapture?.(e.pointerId);
-      applyDialPointer(e.clientX, e.clientY, true);
-    });
+      const finishDialDrag = (e) => {
+        if (!this.draggingDial) return;
+        this.draggingDial = false;
+        this.refs.dialShell.classList.remove("dragging");
+        applyDialPointer(e.clientX, e.clientY, false);
+        if (st.step === "hour") {
+          setTimeout(() => {
+            if (!this.state || this.draggingDial) return;
+            st.step = "minute";
+            this.syncDom({ animateHand: true });
+          }, 160);
+        }
+      };
 
-    this.refs.dialShell?.addEventListener("pointermove", (e) => {
-      if (!this.draggingDial) return;
-      applyDialPointer(e.clientX, e.clientY, true);
-    });
+      this.refs.dialShell.addEventListener("pointerup", finishDialDrag);
+      this.refs.dialShell.addEventListener("pointercancel", () => {
+        this.draggingDial = false;
+        this.refs.dialShell?.classList.remove("dragging");
+      });
+    }
 
-    const finishDialDrag = (e) => {
-      if (!this.draggingDial) return;
-      this.draggingDial = false;
-      this.refs.dialShell.classList.remove("dragging");
-      applyDialPointer(e.clientX, e.clientY, false);
-      // Smoothly advance Hour -> Minute after choosing an hour!
-      if (st.step === "hour") {
-        setTimeout(() => {
-          if (!this.state || this.draggingDial) return;
-          st.step = "minute";
-          this.syncDom({ animateHand: true });
-        }, 160);
-      }
-    };
+    if (this.refs.scrubber) {
+      this.refs.scrubber.addEventListener("pointerdown", (e) => {
+        e.preventDefault();
+        this.draggingScrubber = true;
+        this.scrubberLastX = e.clientX;
+        this.refs.scrubber.classList.add("dragging");
+        this.refs.scrubber.setPointerCapture?.(e.pointerId);
+      });
+      this.refs.scrubber.addEventListener("pointermove", (e) => {
+        if (!this.draggingScrubber) return;
+        const dx = e.clientX - this.scrubberLastX;
+        if (Math.abs(dx) >= 7) {
+          const steps = Math.trunc(dx / 7);
+          this.scrubberLastX += steps * 7;
+          this.nudgeMinutes(steps, false);
+        }
+      });
+      const endScrub = () => {
+        this.draggingScrubber = false;
+        this.refs.scrubber?.classList.remove("dragging");
+      };
+      this.refs.scrubber.addEventListener("pointerup", endScrub);
+      this.refs.scrubber.addEventListener("pointercancel", endScrub);
+    }
 
-    this.refs.dialShell?.addEventListener("pointerup", finishDialDrag);
-    this.refs.dialShell?.addEventListener("pointercancel", () => {
-      this.draggingDial = false;
-      this.refs.dialShell?.classList.remove("dragging");
-    });
-
-    // Horizontal Draggable Minute Scrubber
-    this.refs.scrubber?.addEventListener("pointerdown", (e) => {
-      e.preventDefault();
-      this.draggingScrubber = true;
-      this.scrubberLastX = e.clientX;
-      this.refs.scrubber.classList.add("dragging");
-      this.refs.scrubber.setPointerCapture?.(e.pointerId);
-    });
-    this.refs.scrubber?.addEventListener("pointermove", (e) => {
-      if (!this.draggingScrubber) return;
-      const dx = e.clientX - this.scrubberLastX;
-      if (Math.abs(dx) >= 7) {
-        const steps = Math.trunc(dx / 7);
-        this.scrubberLastX += steps * 7;
-        this.nudgeMinutes(steps, false);
-      }
-    });
-    const endScrub = () => {
-      this.draggingScrubber = false;
-      this.refs.scrubber?.classList.remove("dragging");
-    };
-    this.refs.scrubber?.addEventListener("pointerup", endScrub);
-    this.refs.scrubber?.addEventListener("pointercancel", endScrub);
-
-    // Fine steppers & quick presets
     this.modalEl.querySelectorAll("[data-tp-nudge]").forEach((btn) => {
       btn.addEventListener("click", () => this.nudgeMinutes(Number(btn.dataset.tpNudge), true));
     });
@@ -627,6 +856,8 @@ export class ArcaneTimePicker {
         const dt = new Date(Date.now() + mins * 60 * 1000);
         const conv = from24Hour(dt.getHours());
         st.dateKey = `${dt.getFullYear()}-${pad2(dt.getMonth() + 1)}-${pad2(dt.getDate())}`;
+        st.calYear = dt.getFullYear();
+        st.calMonth = dt.getMonth();
         st.start = { hour12: conv.hour12, minute: dt.getMinutes(), period: conv.period };
         this.syncDom({ animateHand: true });
       });
@@ -641,6 +872,9 @@ export class ArcaneTimePicker {
         slot.period = p;
         if (dMode === "today") st.dateKey = today;
         else if (dMode === "tomorrow") st.dateKey = tomorrow;
+        const parsed = parseDateKey(st.dateKey);
+        st.calYear = parsed.year;
+        st.calMonth = parsed.monthIndex;
         this.syncDom({ animateHand: true });
       });
     });
@@ -662,93 +896,150 @@ export class ArcaneTimePicker {
     if (!this.state || !this.refs.dialog) return;
     const st = this.state;
     const slot = this.currentSlot();
-    const aura = getTimeAura(slot.hour12, slot.period);
+    const today = todayKey();
 
-    // Aura header class
+    // Header aura badge
     this.refs.dialog.classList.remove("aura-dawn", "aura-day", "aura-twilight", "aura-night");
-    this.refs.dialog.classList.add(aura.cls);
-    if (this.refs.auraTag) {
-      this.refs.auraTag.innerHTML = `${icon(aura.ico, 13)} ${esc(aura.label)}`;
-    }
-
-    // Readout digits + active step
-    if (this.refs.hourDigit) {
-      this.refs.hourDigit.textContent = pad2(slot.hour12);
-      this.refs.hourDigit.classList.toggle("active", st.step === "hour");
-    }
-    if (this.refs.minDigit) {
-      this.refs.minDigit.textContent = pad2(slot.minute);
-      this.refs.minDigit.classList.toggle("active", st.step === "minute");
-    }
-    this.refs.amBtn?.classList.toggle("active", slot.period === "AM");
-    this.refs.pmBtn?.classList.toggle("active", slot.period === "PM");
-
-    // Range / Date bars
-    if (st.mode === "timetable") {
-      if (this.refs.startBtn) {
-        this.refs.startBtn.innerHTML = `Start: <span class="tabular">${esc(
-          formatTime12(st.start.hour12, st.start.minute, st.start.period)
-        )}</span>`;
-        this.refs.startBtn.classList.toggle("primary", st.activeTarget === "start");
-      }
-      if (this.refs.endBtn) {
-        this.refs.endBtn.classList.toggle("hidden", !st.hasEnd);
-        this.refs.endBtn.innerHTML = `End: <span class="tabular">${esc(
-          formatTime12(st.end.hour12, st.end.minute, st.end.period)
-        )}</span>`;
-        this.refs.endBtn.classList.toggle("primary", st.activeTarget === "end");
-      }
-      if (this.refs.toggleEndBtn) {
-        this.refs.toggleEndBtn.textContent = st.hasEnd ? "Single time" : "+ Add end time";
+    if (st.mode === "date" || st.mode === "month") {
+      this.refs.dialog.classList.add("aura-twilight");
+      if (this.refs.auraTag) {
+        this.refs.auraTag.innerHTML = `${icon("Calendar", 13)} Witch's Grimoire Calendar`;
       }
     } else {
-      if (this.refs.customDate) this.refs.customDate.value = st.dateKey;
+      const aura = getTimeAura(slot.hour12, slot.period);
+      this.refs.dialog.classList.add(aura.cls);
+      if (this.refs.auraTag) {
+        this.refs.auraTag.innerHTML = `${icon(aura.ico, 13)} ${esc(aura.label)}`;
+      }
+    }
+
+    // Datetime dual-tab toggling
+    if (st.mode === "datetime") {
+      const onDate = st.datetimeTab === "date";
+      this.refs.calPanel?.classList.toggle("hidden", !onDate);
+      this.refs.timePanel?.classList.toggle("hidden", onDate);
+      this.refs.tabDate?.classList.toggle("active", onDate);
+      this.refs.tabTime?.classList.toggle("active", !onDate);
+      if (this.refs.tabDateLbl) this.refs.tabDateLbl.textContent = formatShortDate(st.dateKey);
+      if (this.refs.tabTimeLbl) {
+        this.refs.tabTimeLbl.textContent = formatTime12(slot.hour12, slot.minute, slot.period);
+      }
+    }
+
+    // Render Custom Arcane Calendar Grid (Date & Datetime modes)
+    if (this.refs.calGrid && this.refs.calTitle) {
+      this.refs.calTitle.textContent = formatMonthTitle(st.calYear, st.calMonth);
+      const cells = buildArcaneCalendarCells(st.calYear, st.calMonth);
+      this.refs.calGrid.innerHTML = cells
+        .map((c) => {
+          const isSel = c.dateKey === st.dateKey;
+          const isToday = c.dateKey === today;
+          return `<button type="button" class="tp-cal-day tabular ${c.outside ? "outside" : ""} ${
+            isToday ? "is-today" : ""
+          } ${isSel ? "is-selected" : ""}" data-cal-day="${c.dateKey}" aria-pressed="${
+            isSel ? "true" : "false"
+          }">${c.day}</button>`;
+        })
+        .join("");
+
       this.refs.dateBtns.forEach((b) => {
-        b.classList.toggle("primary", b.dataset.tpDate === st.dateKey);
+        b.classList.toggle("active", b.dataset.tpDate === st.dateKey);
       });
     }
 
-    // Dial Hand smooth shortest-path rotation + glowing arc trail
-    const isHour = st.step === "hour";
-    const snappedMod = isHour ? (slot.hour12 % 12) * 30 : slot.minute * 6;
-    if (overrideAngle === null) {
-      this.visualAngle = shortestAngle(this.visualAngle, snappedMod);
+    // Render Custom Arcane Month Grid (Month mode)
+    if (st.mode === "month") {
+      if (this.refs.monthYearTitle) this.refs.monthYearTitle.textContent = String(st.calYear);
+      this.refs.monthCells.forEach((btn) => {
+        const idx = Number(btn.dataset.tpMonthIdx);
+        const mk = `${st.calYear}-${pad2(idx + 1)}`;
+        const active = st.monthKey === mk;
+        btn.classList.toggle("is-selected", active);
+        btn.setAttribute("aria-pressed", active ? "true" : "false");
+      });
     }
 
-    if (this.refs.handGroup) {
-      this.refs.handGroup.classList.toggle("no-transition", !animateHand);
-      this.refs.handGroup.style.transform = `rotate(${this.visualAngle.toFixed(1)}deg)`;
-    }
+    // Update Time Dial controls
+    if (st.mode === "timetable" || st.mode === "datetime") {
+      if (this.refs.hourDigit) {
+        this.refs.hourDigit.textContent = pad2(slot.hour12);
+        this.refs.hourDigit.classList.toggle("active", st.step === "hour");
+      }
+      if (this.refs.minDigit) {
+        this.refs.minDigit.textContent = pad2(slot.minute);
+        this.refs.minDigit.classList.toggle("active", st.step === "minute");
+      }
+      this.refs.amBtn?.classList.toggle("active", slot.period === "AM");
+      this.refs.pmBtn?.classList.toggle("active", slot.period === "PM");
 
-    if (this.refs.arcTrail) {
-      const frac = isHour ? (slot.hour12 === 12 ? 1 : slot.hour12 / 12) : slot.minute / 60;
-      const offset = ARC_CIRC * (1 - Math.max(0.03, frac));
-      this.refs.arcTrail.style.strokeDashoffset = offset.toFixed(1);
-    }
+      if (st.mode === "timetable") {
+        if (this.refs.startBtn) {
+          this.refs.startBtn.innerHTML = `Start: <span class="tabular">${esc(
+            formatTime12(st.start.hour12, st.start.minute, st.start.period)
+          )}</span>`;
+          this.refs.startBtn.classList.toggle("primary", st.activeTarget === "start");
+        }
+        if (this.refs.endBtn) {
+          this.refs.endBtn.classList.toggle("hidden", !st.hasEnd);
+          this.refs.endBtn.innerHTML = `End: <span class="tabular">${esc(
+            formatTime12(st.end.hour12, st.end.minute, st.end.period)
+          )}</span>`;
+          this.refs.endBtn.classList.toggle("primary", st.activeTarget === "end");
+        }
+        if (this.refs.toggleEndBtn) {
+          this.refs.toggleEndBtn.textContent = st.hasEnd ? "Single time" : "+ Add end time";
+        }
+      }
 
-    // Update the 12 dial node labels & highlight cleanly without replacing DOM!
-    const values = isHour
-      ? [12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
-      : [0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55];
-    this.refs.nodes.forEach((node, idx) => {
-      const val = values[idx];
-      node.textContent = isHour ? String(val) : pad2(val);
-      const active = isHour ? slot.hour12 === val : slot.minute === val;
-      node.classList.toggle("active", active);
-      node.setAttribute("aria-pressed", active ? "true" : "false");
-    });
+      const isHour = st.step === "hour";
+      const snappedMod = isHour ? (slot.hour12 % 12) * 30 : slot.minute * 6;
+      if (overrideAngle === null) {
+        this.visualAngle = shortestAngle(this.visualAngle, snappedMod);
+      }
 
-    if (this.refs.dragHint) {
-      this.refs.dragHint.textContent = isHour ? "Drag Hour" : "Drag Minute";
+      if (this.refs.handGroup) {
+        this.refs.handGroup.classList.toggle("no-transition", !animateHand);
+        this.refs.handGroup.style.transform = `rotate(${this.visualAngle.toFixed(1)}deg)`;
+      }
+
+      if (this.refs.arcTrail) {
+        const frac = isHour ? (slot.hour12 === 12 ? 1 : slot.hour12 / 12) : slot.minute / 60;
+        const offset = ARC_CIRC * (1 - Math.max(0.03, frac));
+        this.refs.arcTrail.style.strokeDashoffset = offset.toFixed(1);
+      }
+
+      const values = isHour
+        ? [12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+        : [0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55];
+      this.refs.nodes.forEach((node, idx) => {
+        const val = values[idx];
+        node.textContent = isHour ? String(val) : pad2(val);
+        const active = isHour ? slot.hour12 === val : slot.minute === val;
+        node.classList.toggle("active", active);
+        node.setAttribute("aria-pressed", active ? "true" : "false");
+      });
+
+      if (this.refs.dragHint) {
+        this.refs.dragHint.textContent = isHour ? "Drag Hour" : "Drag Minute";
+      }
     }
 
     if (this.refs.previewText) {
-      this.refs.previewText.textContent =
-        st.mode === "datetime"
-          ? `${formatShortDate(st.dateKey)} · ${formatTime12(slot.hour12, slot.minute, slot.period)}`
-          : st.hasEnd
+      if (st.mode === "date") {
+        this.refs.previewText.textContent = formatShortDate(st.dateKey);
+      } else if (st.mode === "month") {
+        this.refs.previewText.textContent = formatMonthKeyLabel(st.monthKey);
+      } else if (st.mode === "datetime") {
+        this.refs.previewText.textContent = `${formatShortDate(st.dateKey)} · ${formatTime12(
+          slot.hour12,
+          slot.minute,
+          slot.period
+        )}`;
+      } else {
+        this.refs.previewText.textContent = st.hasEnd
           ? formatTimeRange(st.start, st.end)
           : formatTime12(st.start.hour12, st.start.minute, st.start.period);
+      }
     }
   }
 }

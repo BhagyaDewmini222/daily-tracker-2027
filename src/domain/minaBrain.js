@@ -616,6 +616,67 @@ export function evaluateLiveNotifications(state, ui, now = new Date(), sentKeys 
   return triggered;
 }
 
+/**
+ * Pure Luka 1x-Tap Hit Reaction & Emotional/Angry Escalation Engine.
+ * - Even while sleeping, 1x tap jolts Luka awake with a shocked sleepy-hurt reaction!
+ * - Continuous hits escalate smoothly: Hurt (1) -> Emotional Crying (2) -> Angry (3) -> Furious (4) -> Wild Beast (5+).
+ */
+export function computeLukaHitReaction({ hitStreak = 1, wasSleeping = false } = {}) {
+  const count = Math.max(1, Number(hitStreak) || 1);
+  if (count === 1) {
+    if (wasSleeping) {
+      return {
+        stage: "sleep-hit",
+        emotion: "hurt",
+        triggerBeast: false,
+        title: "🥺 Luka jolted awake!",
+        text: "OW!! I was dreaming of shiny tuna!! Why did you hit me in my sleep?! 🥺💢",
+      };
+    }
+    return {
+      stage: "hurt",
+      emotion: "hurt",
+      triggerBeast: false,
+      title: "🥺 Luka got bonked!",
+      text: "Ouch!! Hey, why'd you hit Luka?! That actually hurt my tiny head! 🥺😿",
+    };
+  }
+  if (count === 2) {
+    return {
+      stage: "crying",
+      emotion: "crying",
+      triggerBeast: false,
+      title: "😢 Luka is hurt!",
+      text: "Sniff... you hit me AGAIN?! My little black-cat feelings are really hurt... rub me to say sorry! 😢💔",
+    };
+  }
+  if (count === 3) {
+    return {
+      stage: "angry",
+      emotion: "angry",
+      triggerBeast: false,
+      title: "😾 Luka is ANGRY!",
+      text: "HEY!! STOP HITTING ME!! My ears are flat and I'm getting REALLY angry now!! 😾💢",
+    };
+  }
+  if (count === 4) {
+    return {
+      stage: "furious",
+      emotion: "angry",
+      triggerBeast: false,
+      title: "😾🔥 LUKA IS FURIOUS!",
+      text: "LAST WARNING!! Hit Luka ONE MORE TIME and you're waking the WILD BEAST!! 😾🔥💢",
+    };
+  }
+  return {
+    stage: "beast-rage",
+    emotion: "beast",
+    triggerBeast: true,
+    title: "🔥 WILD BEAST LUKA!!",
+    text: "THAT'S IT!! YOU ASKED FOR IT!! LUKA IS GOING FULL WILD BEAST!! 😈🔥🐾",
+  };
+}
+
 // Backward-compatible aliases so existing imports & tests stay 100% green
 export const askMinaBrain = askLukaBrain;
 export const generateMinaIdleThought = generateLukaIdleThought;

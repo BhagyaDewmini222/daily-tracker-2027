@@ -5,6 +5,7 @@
 
 import { sortReminders } from "../domain/algorithms.js";
 import {
+  getBackgroundNotificationCapabilities,
   getNotificationPermission,
   requestNotificationPermission,
   syncScheduleToServiceWorker,
@@ -107,7 +108,7 @@ export function renderRemindersView(container, store) {
           <h1 class="page-title">Reminders</h1>
           <p class="small muted" style="margin:0">Tap the Arcane Clock pill to pick date &amp; time effortlessly without typing.</p>
         </div>
-        <span class="pill small">Browser notifications: ${esc(perm)}</span>
+        <span class="pill small" id="remNotifStatusPill">Alerts: ${esc(perm)}</span>
       </div>
 
       <article class="card">
@@ -151,6 +152,21 @@ export function renderRemindersView(container, store) {
       </article>
     </div>
   `;
+
+  getBackgroundNotificationCapabilities().then((cap) => {
+    const pill = container.querySelector("#remNotifStatusPill");
+    const btn = container.querySelector("#enableNotifBtn");
+    if (pill) {
+      pill.textContent = cap.nativeAndroid
+        ? cap.permission === "granted"
+          ? `Android Alarms: On (${cap.pendingCount || 0} armed)`
+          : `Android Alarms: ${cap.permission}`
+        : `Device alerts: ${cap.permission}`;
+    }
+    if (btn && cap.permission === "granted") {
+      btn.innerHTML = `${icon("Reminders", 15)} Enabled ✓`;
+    }
+  });
 
   const textInput = container.querySelector("#remTextInput");
   textInput?.addEventListener("input", () => {

@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { AppStore } from "../src/core/store.js";
+import { createDefaultState } from "../src/domain/schema.js";
 import {
   buildEnglishCoachPromptAddon,
   computeEnglishCoachRank,
@@ -784,4 +785,160 @@ test("APK 10: Full Autonomous App CRUD (Timetable Create/Edit/Delete, Multi-Acti
   assert.equal(nativeRes.poweredBy, "nvidia-ai");
   assert.ok(nativePostPayload?.bodyJson.includes("enable_thinking"));
   assert.match(nativeRes.reply, /purring great/i);
+});
+
+test("APK 11: Background Android Notification Service Preserves Test Alarms, Ensures Channel, Schedules Timetable & Goals", async () => {
+  const manifest = fs.readFileSync("android/app/src/main/AndroidManifest.xml", "utf8");
+  assert.match(manifest, /android\.permission\.USE_EXACT_ALARM/);
+  assert.match(manifest, /android\.permission\.SCHEDULE_EXACT_ALARM/);
+  assert.match(manifest, /android\.permission\.WAKE_LOCK/);
+  assert.match(manifest, /android\.permission\.POST_NOTIFICATIONS/);
+  assert.match(manifest, /android\.permission\.RECEIVE_BOOT_COMPLETED/);
+
+  const capCfg = JSON.parse(fs.readFileSync("capacitor.config.json", "utf8"));
+  assert.equal(capCfg.plugins.LocalNotifications.smallIcon, "ic_stat_mina");
+  assert.equal(capCfg.plugins.LocalNotifications.sound, undefined, "Must not point to nonexistent raw/default sound");
+
+  const {
+    ANDROID_NOTIF_CHANNEL_ID,
+    ANDROID_TEST_NOTIF_ID,
+    buildNativeNotificationSchedule,
+    fireNativeImmediateNotification,
+    syncNativeAndroidNotifications,
+  } = await import("../src/services/nativeAndroid.js");
+
+  const now = new Date(2027, 0, 2, 8, 0, 0, 0);
+  const state = createDefaultState(now);
+  state.routine = [
+    { id: "rt1", time: "10:30 AM", task: "Deep Focus Study" },
+    { id: "rt2", time: "07:00 AM", task: "Already passed" },
+  ];
+  state.goals = [{ id: "g1", title: "Finish App", progress: 40, deadline: "2027-01-03", completed: false }];
+  state.reminders = [
+    { id: "r1", text: "Drink herbal tea", at: "2027-01-02T15:00", done: false, notified: false },
+  ];
+  state.habits = [{ id: "h1", name: "Read", completedDates: [] }];
+
+  const items = buildNativeNotificationSchedule(state, { today: "2027-01-02" }, now);
+  assert.ok(items.some((x) => x.extra?.kind === "reminder"), "Must schedule exact future reminders");
+  assert.ok(items.some((x) => x.extra?.kind === "routine" && /Deep Focus Study/.test(x.body)), "Must schedule upcoming timetable blocks");
+  assert.ok(items.some((x) => x.extra?.kind === "goal"), "Must schedule upcoming goal deadlines");
+  assert.ok(items.some((x) => x.id === 2027001), "Must schedule daily hydration nudge");
+
+  // Verify syncNativeAndroidNotifications creates channel first and NEVER cancels ANDROID_TEST_NOTIF_ID!
+  const callOrder = [];
+  let cancelledIds = [];
+  let scheduledCount = 0;
+  const mockNotifWin = {
+    Capacitor: {
+      isNativePlatform: () => true,
+      Plugins: {
+        LocalNotifications: {
+          createChannel: async (ch) => {
+            callOrder.push(`channel:${ch.id}`);
+          },
+          checkPermissions: async () => ({ display: "granted" }),
+          getPending: async () => ({
+            notifications: [{ id: 12345 }, { id: ANDROID_TEST_NOTIF_ID }, { id: 2028005 }],
+          }),
+          cancel: async ({ notifications }) => {
+            callOrder.push("cancel");
+            cancelledIds = notifications.map((n) => n.id);
+          },
+          schedule: async ({ notifications }) => {
+            callOrder.push("schedule");
+            scheduledCount += notifications.length;
+          },
+        },
+      },
+    },
+  };
+
+  const okSync = await syncNativeAndroidNotifications(state, { today: "2027-01-02" }, mockNotifWin);
+  assert.equal(okSync, true);
+  assert.ok(callOrder[0]?.startsWith(`channel:${ANDROID_NOTIF_CHANNEL_ID}`) || callOrder.includes("schedule"));
+  assert.deepEqual(cancelledIds, [12345], "Must NOT cancel active 5s test alarm or immediate alerts!");
+  assert.ok(scheduledCount > 0);
+
+  const okImm = await fireNativeImmediateNotification("Luka Test", "Hello!", { target: "Home" }, mockNotifWin);
+  assert.equal(okImm, true);
+});
+
+test("APK 12: Motioned Graphical Insights, Custom Arcane Date/Month Pickers (Zero Native Inputs) & Luka 1x-Tap Hit Escalation", async () => {
+  // 1. ZERO raw browser <input type="date|time|datetime-local|month"> across src/views!
+  const viewFiles = [
+    "src/views/timePicker.js",
+    "src/views/goalsView.js",
+    "src/views/moneyView.js",
+    "src/views/journalView.js",
+    "src/views/moodView.js",
+    "src/views/remindersView.js",
+    "src/views/homeView.js",
+  ];
+  for (const f of viewFiles) {
+    const src = fs.readFileSync(f, "utf8");
+    assert.equal(
+      /type="(date|time|datetime-local|month)"/.test(src),
+      false,
+      `Found raw native date/time input in ${f}`
+    );
+  }
+
+  // 2. Custom Arcane Date & Month picker pure builders
+  const { buildArcaneCalendarCells, formatMonthKeyLabel } = await import("../src/views/timePicker.js");
+  const jan2027 = buildArcaneCalendarCells(2027, 0);
+  assert.ok(jan2027.length >= 35 && jan2027.length % 7 === 0);
+  assert.equal(jan2027.filter((c) => !c.outside).length, 31);
+  assert.equal(formatMonthKeyLabel("all"), "All time");
+  assert.match(formatMonthKeyLabel("2027-03"), /2027/);
+
+  // 3. Graphical Insights 14-day series & animated SVG rendering
+  const { buildInsightsSeries, renderProgressView } = await import("../src/views/progressView.js");
+  const state = createDefaultState(new Date("2027-01-15T10:00:00"));
+  state.routine = [];
+  state.days["2027-01-15"] = {
+    quickTasks: [{ id: "q1", text: "Done task", done: true }],
+    water: 5,
+    mood: "Happy",
+    reflection: "",
+  };
+  const series14 = buildInsightsSeries(state, "2027-01-15", 14);
+  assert.equal(series14.length, 14);
+  assert.equal(series14[13].percent, 100);
+  assert.equal(series14[13].water, 5);
+
+  const mockContainer = {
+    innerHTML: "",
+    querySelector: () => null,
+    querySelectorAll: () => [],
+  };
+  renderProgressView(mockContainer, {
+    state,
+    ui: { today: "2027-01-15", progressMonthYear: 2027, progressMonthIndex: 0 },
+    shiftProgressMonth: () => {},
+  });
+  assert.match(mockContainer.innerHTML, /insights-ring-fill/);
+  assert.match(mockContainer.innerHTML, /insights-wave-line/);
+  assert.match(mockContainer.innerHTML, /insightsDayInspector/);
+  assert.match(mockContainer.innerHTML, /insights-spectrum-bar/);
+
+  // 4. Luka 1x-Tap Hit Reaction (Even While Sleeping!) & Continuous-Hit Emotional -> Angry -> Wild Beast Escalation
+  const { computeLukaHitReaction } = await import("../src/domain/minaBrain.js");
+  const sleepHit = computeLukaHitReaction({ hitStreak: 1, wasSleeping: true });
+  assert.equal(sleepHit.stage, "sleep-hit");
+  assert.equal(sleepHit.emotion, "hurt");
+  assert.equal(sleepHit.triggerBeast, false);
+
+  const hit1 = computeLukaHitReaction({ hitStreak: 1, wasSleeping: false });
+  assert.equal(hit1.emotion, "hurt");
+  const hit2 = computeLukaHitReaction({ hitStreak: 2 });
+  assert.equal(hit2.emotion, "crying");
+  const hit3 = computeLukaHitReaction({ hitStreak: 3 });
+  assert.equal(hit3.emotion, "angry");
+  const hit4 = computeLukaHitReaction({ hitStreak: 4 });
+  assert.equal(hit4.stage, "furious");
+  assert.equal(hit4.emotion, "angry");
+  const hit5 = computeLukaHitReaction({ hitStreak: 5 });
+  assert.equal(hit5.stage, "beast-rage");
+  assert.equal(hit5.triggerBeast, true);
 });

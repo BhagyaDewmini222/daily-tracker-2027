@@ -19,6 +19,7 @@ import {
 } from "../domain/lukaEnglishCoach.js";
 import {
   askLukaBrain,
+  computeLukaHitReaction,
   generateLukaBeastCalmLine,
   generateLukaBeastLine,
   generateLukaBotherLine,
@@ -543,6 +544,37 @@ function renderLukaSvg() {
           <path d="M30.5 38.2l-1.2 1.2M49.5 38.2l1.2 1.2" stroke="#c084fc" stroke-width="1.2" stroke-linecap="round"/>
         </g>
 
+        <!-- Emotion 8: Hurt / Bonked Wincing Eyes (> <) + Dizzy Stars + Teardrop -->
+        <g class="spirit-eyes-hurt">
+          <path d="M29.5 33.8 L36.5 36.8 L29.5 39.8" fill="none" stroke="#fbbf24" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M50.5 33.8 L43.5 36.8 L50.5 39.8" fill="none" stroke="#fbbf24" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>
+          <path class="luka-tear-l" d="M29.5 40.5 C28.2 42.6 28.5 44.4 29.8 44.4 C31.1 44.4 31.4 42.6 29.5 40.5 Z" fill="#38bdf8"/>
+          <path class="luka-bonk-star" d="M56 17 l1.6 3.5 3.5 1.6 -3.5 1.6 -1.6 3.5 -1.6-3.5 -3.5-1.6 3.5-1.6 Z" fill="#fde047"/>
+        </g>
+
+        <!-- Emotion 9: Emotional Crying Glossy Teary Eyes -->
+        <g class="spirit-eyes-crying">
+          <circle cx="33.5" cy="36.8" r="4.1" fill="#93c5fd"/>
+          <circle cx="46.5" cy="36.8" r="4.1" fill="#93c5fd"/>
+          <circle cx="33.5" cy="36.8" r="2.2" fill="#1e1b4b"/>
+          <circle cx="46.5" cy="36.8" r="2.2" fill="#1e1b4b"/>
+          <circle cx="34.9" cy="35.1" r="1.4" fill="#ffffff"/>
+          <circle cx="47.9" cy="35.1" r="1.4" fill="#ffffff"/>
+          <path d="M29.5 31.8 Q33.5 30.2 37.5 32.8 M50.5 31.8 Q46.5 30.2 42.5 32.8" fill="none" stroke="#c084fc" stroke-width="1.6" stroke-linecap="round"/>
+          <path class="luka-tear-l" d="M30.5 40.6 C29.3 43.2 29.6 45.2 31 45.2 C32.4 45.2 32.7 43.2 30.5 40.6 Z" fill="#38bdf8"/>
+          <path class="luka-tear-r" d="M49.5 40.6 C48.3 43.2 48.6 45.2 50 45.2 C51.4 45.2 51.7 43.2 49.5 40.6 Z" fill="#38bdf8"/>
+        </g>
+
+        <!-- Emotion 10: Angry / Furious Crimson Eyes + Pulsing Anger Vein -->
+        <g class="spirit-eyes-angry">
+          <path d="M28.5 33.4 L37.8 36.4 L31.2 39.2 Z" fill="#fb7185"/>
+          <path d="M51.5 33.4 L42.2 36.4 L48.8 39.2 Z" fill="#fb7185"/>
+          <circle cx="33.4" cy="36.6" r="1.35" fill="#fef08a"/>
+          <circle cx="46.6" cy="36.6" r="1.35" fill="#fef08a"/>
+          <path d="M28.2 31.2 L38 34.8 M51.8 31.2 L42 34.8" stroke="#f43f5e" stroke-width="2.1" stroke-linecap="round"/>
+          <path class="luka-anger-mark" d="M54 20 L57 23 L54 26 M61 20 L58 23 L61 26" fill="none" stroke="#f43f5e" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+        </g>
+
         <!-- Orchid Nose, Animated Talking Chipmunk Mouth & Crescent Collar Charm -->
         <path d="M38.6 41.2h2.8L40 42.8Z" fill="#e879f9"/>
         <g class="luka-mouth-talk">
@@ -613,6 +645,8 @@ export class BlackCatSpirit {
     this.speechVisible = false;
     this.speechInteracted = false;
     this.ignoredCount = 0;
+    this.hitStreak = 0;
+    this.lastHitAt = 0;
     this.emotion = "friendly";
     this.memory = { recentIds: [], turnCount: 0 };
     this.activeSpeechDecision = null;
@@ -781,6 +815,9 @@ export class BlackCatSpirit {
         "mina-grabbed",
         "mina-beast",
         "mina-sleeping",
+        "mina-hurt",
+        "mina-crying",
+        "mina-angry",
         "luka-stretching"
       );
       if (
@@ -790,7 +827,10 @@ export class BlackCatSpirit {
         nextEmotion === "bothering" ||
         nextEmotion === "grabbed" ||
         nextEmotion === "beast" ||
-        nextEmotion === "sleeping"
+        nextEmotion === "sleeping" ||
+        nextEmotion === "hurt" ||
+        nextEmotion === "crying" ||
+        nextEmotion === "angry"
       ) {
         this.dockEl.classList.add(`mina-${nextEmotion}`);
       }
@@ -804,7 +844,7 @@ export class BlackCatSpirit {
     }
   }
 
-  setSleepMode(sleep) {
+  setSleepMode(sleep, { silentWake = false } = {}) {
     const next = Boolean(sleep);
     if (next && this.beastMode) {
       this.calmBeast();
@@ -816,6 +856,7 @@ export class BlackCatSpirit {
       this.vy = 0;
       this.tiltDeg = 0;
       this.ignoredCount = 0;
+      this.hitStreak = 0;
       this.markTouched();
       this.hideSpeech();
       this.dockEl?.classList.remove("mina-roaming", "mina-caught");
@@ -824,14 +865,16 @@ export class BlackCatSpirit {
     } else {
       this.markTouched();
       this.catchLuka();
-      this.setEmotion("giggle", 3200);
-      this.dockEl?.classList.add("luka-stretching");
-      setTimeout(() => this.dockEl?.classList.remove("luka-stretching"), 950);
-      this.celebrate();
-      this.speak("*big cat stretch* Good morning, bestie! Luka's awake and ready to slay! 🐾✨", {
-        duration: 4800,
-        trackIgnore: false,
-      });
+      if (!silentWake) {
+        this.setEmotion("giggle", 3200);
+        this.dockEl?.classList.add("luka-stretching");
+        setTimeout(() => this.dockEl?.classList.remove("luka-stretching"), 950);
+        this.celebrate();
+        this.speak("*big cat stretch* Good morning, bestie! Luka's awake and ready to slay! 🐾✨", {
+          duration: 4800,
+          trackIgnore: false,
+        });
+      }
     }
   }
 
@@ -1331,7 +1374,9 @@ export class BlackCatSpirit {
 
     this.catchLuka();
     const wasBothering = this.emotion === "bothering";
+    const wasHurtOrAngry = this.hitStreak > 0 || this.emotion === "hurt" || this.emotion === "crying" || this.emotion === "angry";
     this.ignoredCount = 0;
+    this.hitStreak = 0;
     this.speechInteracted = true;
     this.setEmotion("purring", 4500);
     this.spawnHearts();
@@ -1340,13 +1385,142 @@ export class BlackCatSpirit {
 
     const affection = this.store.petMina();
     this.celebrate();
-    const reply = generateLukaPetResponse(affection);
-    this.speak(wasBothering ? reply : `${reply} (♥ ${affection})`, {
+    const reply = wasHurtOrAngry
+      ? "Sniff… okay, Luka forgives you because your pets are magical! Please don't bonk me again! 🥺💜"
+      : generateLukaPetResponse(affection);
+    this.speak(wasBothering || wasHurtOrAngry ? reply : `${reply} (♥ ${affection})`, {
       duration: 5500,
       trackIgnore: false,
     });
     if (this.open) this.renderPopover();
     this.armIdleTimer(9000);
+  }
+
+  /**
+   * 1x Tap = Hit Luka! Reacts immediately even when sleeping, and escalates emotionally & angrily on continuous hits!
+   */
+  hitLuka() {
+    if (this.beastMode) {
+      this.triggerHitRecoil();
+      this.spawnHitBurst("angry");
+      this.playLukaBonkSqueak(5);
+      this.speak("ROAR!! Don't hit a Wild Beast — RUB/PET me gently to calm me down!! 😈🔥", {
+        showPetCta: true,
+        duration: 4200,
+        trackIgnore: false,
+      });
+      return;
+    }
+
+    const now = Date.now();
+    const wasSleeping = this.isSleeping();
+    if (wasSleeping) {
+      this.setSleepMode(false, { silentWake: true });
+    }
+
+    if (now - this.lastHitAt > 16000) {
+      this.hitStreak = 1;
+    } else {
+      this.hitStreak += 1;
+    }
+    this.lastHitAt = now;
+    this.catchLuka();
+    this.ignoredCount = 0;
+
+    const reaction = computeLukaHitReaction({
+      hitStreak: this.hitStreak,
+      wasSleeping,
+    });
+
+    this.triggerHitRecoil();
+    this.spawnHitBurst(reaction.stage);
+    this.playLukaBonkSqueak(this.hitStreak);
+
+    if (reaction.triggerBeast) {
+      this.hitStreak = 0;
+      this.enterBeastMode();
+      this.speak(reaction.text, {
+        showPetCta: true,
+        duration: 6500,
+        trackIgnore: false,
+        speakAloud: isNativeAndroidApk() && isLukaVoiceOutputEnabled(),
+      });
+      return;
+    }
+
+    this.setEmotion(reaction.emotion, reaction.emotion === "angry" ? 8000 : 6500);
+    this.speak(reaction.text, {
+      showPetCta: true,
+      duration: 5800,
+      trackIgnore: false,
+      speakAloud: isNativeAndroidApk() && isLukaVoiceOutputEnabled(),
+    });
+    this.armIdleTimer(9000);
+  }
+
+  triggerHitRecoil() {
+    if (!this.dockEl) return;
+    this.dockEl.classList.remove("luka-hit-recoil");
+    void this.dockEl.offsetWidth;
+    this.dockEl.classList.add("luka-hit-recoil");
+    clearTimeout(this.hitRecoilTimer);
+    this.hitRecoilTimer = setTimeout(() => {
+      this.dockEl?.classList.remove("luka-hit-recoil");
+    }, 460);
+  }
+
+  spawnHitBurst(stage) {
+    if (!this.heartsEl) return;
+    const sets = {
+      "sleep-hit": ["💥", "💢", "💤", "🥺"],
+      hurt: ["💥", "😿", "⭐", "💢"],
+      crying: ["😢", "💔", "💧", "😿"],
+      angry: ["💢", "🔥", "😾", "⚡"],
+      furious: ["🔥", "💢", "⚡", "😈"],
+      "beast-rage": ["🔥", "💥", "💢", "😈"],
+    };
+    const symbols = sets[stage] || sets.hurt;
+    for (let i = 0; i < 6; i++) {
+      const s = document.createElement("span");
+      s.className = "spirit-heart-pop spirit-hit-pop";
+      s.textContent = symbols[i % symbols.length];
+      s.style.left = `${6 + Math.random() * 50}px`;
+      s.style.animationDelay = `${i * 55}ms`;
+      this.heartsEl.append(s);
+      setTimeout(() => s.remove(), 1100);
+    }
+  }
+
+  playLukaBonkSqueak(streak = 1) {
+    if (typeof window === "undefined") return;
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    try {
+      const ctx = new AudioCtx();
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      if (streak >= 3) {
+        osc.type = "sawtooth";
+        osc.frequency.setValueAtTime(520, now);
+        osc.frequency.exponentialRampToValueAtTime(210, now + 0.16);
+      } else {
+        osc.type = "triangle";
+        osc.frequency.setValueAtTime(980, now);
+        osc.frequency.exponentialRampToValueAtTime(1420, now + 0.05);
+        osc.frequency.exponentialRampToValueAtTime(580, now + 0.18);
+      }
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.07, now + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.22);
+      setTimeout(() => ctx.close().catch(() => {}), 300);
+    } catch {
+      // Ignore autoplay errors
+    }
   }
 
   spawnHearts() {
@@ -1499,23 +1673,9 @@ export class BlackCatSpirit {
         this.lastTapMs = now;
         clearTimeout(this.singleTapHintTimer);
         this.singleTapHintTimer = setTimeout(() => {
-          if (this.open || this.pointerDown || this.beastMode) return;
-          if (this.isSleeping()) {
-            this.speak("Zzz… Luka is sleeping peacefully! Double-tap → Wake anytime. 💤", {
-              duration: 3600,
-              trackIgnore: false,
-              forceWhileSleeping: true,
-            });
-          } else if (this.emotion === "bothering") {
-            this.petLuka();
-          } else {
-            this.setEmotion("giggle", 3000);
-            this.celebrate();
-            this.speak("Hehe you caught Luka! Rub to pet, double-tap for menu, or hold 1s to move! 🐾", {
-              duration: 5000,
-              trackIgnore: false,
-            });
-          }
+          if (this.open || this.pointerDown) return;
+          // 1x Single Tap = Hit Luka! Reacts immediately even if sleeping, and escalates on continuous hits!
+          this.hitLuka();
         }, DOUBLE_TAP_MS + 10);
       }
     };
@@ -1879,33 +2039,52 @@ export class BlackCatSpirit {
     this.speechEl.classList.toggle("align-left", onLeftHalf);
     this.speechEl.classList.toggle("align-right", !onLeftHalf);
     this.speechEl.classList.toggle("below-cat", nearTop);
-    this.speechEl.classList.toggle("bother-bubble", this.emotion === "bothering" || this.beastMode);
+    this.speechEl.classList.toggle(
+      "bother-bubble",
+      this.emotion === "bothering" || this.emotion === "hurt" || this.emotion === "crying" || this.emotion === "angry" || this.beastMode
+    );
 
     const titleLabel = this.beastMode
       ? "🔥 WILD BEAST LUKA!!"
-      : this.isSleeping()
-        ? "💤 Luka (sleeping)"
-        : this.emotion === "bothering"
-          ? "😼 Luka wants pets!"
-          : this.emotion === "purring"
-            ? "💜 Luka (purring)"
-            : "✦ Luka";
+      : this.emotion === "angry"
+        ? "😾 Luka is ANGRY!"
+        : this.emotion === "crying"
+          ? "😢 Luka is hurt!"
+          : this.emotion === "hurt"
+            ? "🥺 Luka got bonked!"
+            : this.isSleeping()
+              ? "💤 Luka (sleeping)"
+              : this.emotion === "bothering"
+                ? "😼 Luka wants pets!"
+                : this.emotion === "purring"
+                  ? "💜 Luka (purring)"
+                  : "✦ Luka";
 
     this.speechEl.innerHTML = `
       <div class="spirit-speech-top">
-        <span class="xs ${this.beastMode ? "text-danger" : this.emotion === "bothering" ? "text-warn" : "text-accent"}" style="font-weight:700">
+        <span class="xs ${
+          this.beastMode || this.emotion === "angry"
+            ? "text-danger"
+            : this.emotion === "bothering" || this.emotion === "hurt" || this.emotion === "crying"
+              ? "text-warn"
+              : "text-accent"
+        }" style="font-weight:700">
           ${titleLabel}
         </span>
         <button type="button" class="spirit-speech-x" data-speech-dismiss aria-label="Dismiss Luka">×</button>
       </div>
       <div class="spirit-speech-text">${esc(text)}</div>
       ${
-        showPetCta || this.emotion === "bothering" || this.beastMode || decision
+        showPetCta || this.emotion === "bothering" || this.emotion === "hurt" || this.emotion === "crying" || this.emotion === "angry" || this.beastMode || decision
           ? `<div class="actions" style="margin-top:7px;gap:6px">
               ${
-                showPetCta || this.emotion === "bothering" || this.beastMode
+                showPetCta || this.emotion === "bothering" || this.emotion === "hurt" || this.emotion === "crying" || this.emotion === "angry" || this.beastMode
                   ? `<button type="button" class="spirit-speech-cta pet-cta" data-speech-pet style="flex:1">🐾 ${
-                      this.beastMode ? `Calm (${this.beastPets}/${BEAST_PETS_TO_CALM})` : "Pet Luka"
+                      this.beastMode
+                        ? `Calm (${this.beastPets}/${BEAST_PETS_TO_CALM})`
+                        : this.emotion === "hurt" || this.emotion === "crying" || this.emotion === "angry"
+                          ? "Say Sorry (Pet)"
+                          : "Pet Luka"
                     }</button>`
                   : ""
               }

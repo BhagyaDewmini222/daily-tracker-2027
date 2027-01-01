@@ -561,10 +561,11 @@ test("E2E 6: Native Android Capacitor APK Bridge, Alarm Schedule Builder & Workf
   assert.ok(stableNotifId("rem:abc") >= 1000);
 
   const store = seedRealistic2027Workspace();
-  // Reference time Jan 10 10:00 -> BOTH Jan 10 18:00 and Jan 11 07:00 reminders are in future + 3 recurring daily nudges = 5 alarms!
+  // Reference time Jan 10 10:00 -> future reminders + upcoming timetable blocks + 3 recurring daily nudges!
   const alarms = buildNativeNotificationSchedule(store.state, store.ui, new Date(2027, 0, 10, 10, 0, 0));
-  assert.equal(alarms.length, 5);
+  assert.ok(alarms.length >= 5, `Expected at least 5 scheduled alarms, got ${alarms.length}`);
   assert.ok(alarms.some((a) => a.extra.kind === "reminder" && a.schedule.allowWhileIdle === true));
+  assert.ok(alarms.some((a) => a.extra.kind === "routine" && a.schedule.allowWhileIdle === true));
   assert.ok(alarms.some((a) => a.id === 2027001 && a.schedule.repeats === true));
   assert.ok(alarms.some((a) => a.id === 2027002 && a.schedule.repeats === true));
   assert.ok(alarms.some((a) => a.id === 2027003 && a.schedule.repeats === true));

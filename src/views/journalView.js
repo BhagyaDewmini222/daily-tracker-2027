@@ -26,9 +26,10 @@ export function renderJournalView(container, store) {
           <p class="small muted" style="margin:0">${esc(formatReadableDate(activeDate))}</p>
         </div>
         <div class="actions">
-          <input type="date" id="journalDatePick" class="field" style="width:auto" value="${esc(
-            activeDate
-          )}" aria-label="Select journal date">
+          <button type="button" id="journalDatePickBtn" class="time-trigger-btn tabular" aria-label="Select journal date">
+            ${icon("Calendar", 15)}
+            <span>${esc(formatShortDate(activeDate))}</span>
+          </button>
           ${
             activeDate !== ui.today
               ? `<button type="button" class="btn small" data-action="journal-today">Today</button>`
@@ -148,9 +149,15 @@ export function renderJournalView(container, store) {
     store.setReflection(textEl?.value || "", activeDate, { silent: false });
   });
 
-  container.querySelector("#journalDatePick")?.addEventListener("change", (e) => {
+  container.querySelector("#journalDatePickBtn")?.addEventListener("click", () => {
     flushSilentSave();
-    if (e.target.value) store.selectDate(e.target.value);
+    store.openDatePicker?.({
+      title: "Jump to journal date",
+      initialValue: activeDate,
+      onConfirm: (dateKey) => {
+        if (dateKey) store.selectDate(dateKey);
+      },
+    });
   });
 
   container.querySelector("[data-action='journal-today']")?.addEventListener("click", () => {

@@ -13,12 +13,18 @@ import { computeHabitStats, getDaySummary, getDueReminders } from "../domain/alg
 import { evaluateLiveNotifications } from "../domain/minaBrain.js";
 import { diffDays, msUntilNextMidnight, todayKey } from "../utils/date.js";
 import {
+  fireNativeImmediateNotification,
+  getNativeExactAlarmStatus,
   getNativeNotificationPermission,
+  getNativePendingNotificationCount,
   isNativeAndroidApk,
+  openNativeExactAlarmSettings,
   requestNativeNotificationPermission,
   scheduleNativeTestNotification,
   syncNativeAndroidNotifications,
 } from "./nativeAndroid.js";
+
+export { openNativeExactAlarmSettings };
 
 export const PERIODIC_SYNC_TAG = "my2027-mina-check";
 export const ONE_SHOT_SYNC_TAG = "my2027-mina-sync";
@@ -46,10 +52,16 @@ export async function getActiveSwRegistration() {
 
 export async function getBackgroundNotificationCapabilities() {
   if (isNativeAndroidApk()) {
-    const perm = await getNativeNotificationPermission();
+    const [perm, exactAlarm, pendingCount] = await Promise.all([
+      getNativeNotificationPermission(),
+      getNativeExactAlarmStatus(),
+      getNativePendingNotificationCount(),
+    ]);
     return {
       supported: true,
       permission: perm === "granted" ? "granted" : perm,
+      exactAlarm,
+      pendingCount,
       swReady: true,
       periodicSyncSupported: true,
       periodicSyncActive: perm === "granted",
@@ -211,6 +223,9 @@ export async function syncScheduleToServiceWorker(state, ui, sentKeys = new Set(
  * so it works reliably on Android Chrome installed PWAs, Desktop, and iOS Home Screen PWAs!
  */
 export async function fireBrowserNotification(title, body, meta = {}) {
+  if (isNativeAndroidApk()) {
+    return fireNativeImmediateNotification(title, body, meta);
+  }
   if (!notificationsSupported() || Notification.permission !== "granted") return false;
 
   const reg = await getActiveSwRegistration();
@@ -373,9 +388,20 @@ export function startSchedulers({
   let tickCount = 0;
   const sentSmartKeys = new Set();
 
-  const pushSwSnapshot = () => {
-    const store = getStore();
-    if (store) syncScheduleToServiceWorker(store.state, store.ui, sentSmartKeys);
+  let syncDebounceTimer = null;
+  const pushSwSnapshot = ({ immediate = false } = {}) => {
+    const run = () => {
+      const store = getStore();
+      if (store) syncScheduleToServiceWorker(store.state, store.ui, sentSmartKeys);
+    };
+    if (immediate) {
+      clearTimeout(syncDebounceTimer);
+      syncDebounceTimer = null;
+      run();
+      return;
+    }
+    clearTimeout(syncDebounceTimer);
+    syncDebounceTimer = setTimeout(run, 420);
   };
 
   const checkDue = () => {
@@ -448,13 +474,15 @@ export function startSchedulers({
       onClockTick(new Date());
       checkDue();
       checkSmartNudges();
-      pushSwSnapshot();
-    } else {
-      // Flush latest schedule to SW the instant user minimizes/leaves the app!
-      pushSwSnapshot();
+      pushSwSnapshot({ immediate: true });
+    } else if (!isNativeAndroidApk()) {
+      // Flush latest schedule to Web PWA Service Worker the instant user minimizes/leaves the tab!
+      pushSwSnapshot({ immediate: true });
     }
   };
-  const onPageHide = () => pushSwSnapshot();
+  const onPageHide = () => {
+    if (!isNativeAndroidApk()) pushSwSnapshot({ immediate: true });
+  };
 
   if (typeof document !== "undefined") {
     document.addEventListener("visibilitychange", onVisibility);
@@ -478,6 +506,7 @@ export function startSchedulers({
     syncNow: pushSwSnapshot,
     stop: () => {
       stopActionListener();
+      clearTimeout(syncDebounceTimer);
       clearTimeout(bootNudgeTimer);
       clearInterval(intervalId);
       if (midnightTimer) clearTimeout(midnightTimer);

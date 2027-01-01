@@ -4554,6 +4554,530 @@ html[data-perf="lite"] .cat-spirit-btn .spirit-svg {
   border: 1px solid rgba(251, 191, 36, 0.45);
 }
 
+/* ==========================================================================
+   Motioned Graphical Insights & Intelligence Analytics
+   ========================================================================== */
+
+.insights-gauge-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 6px;
+  animation: insightsCardRise 420ms var(--ease-out) var(--ins-delay, 0ms) both;
+}
+
+.insights-gauge-top {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.insights-gauge-wrap {
+  position: relative;
+  width: 88px;
+  height: 88px;
+  display: grid;
+  place-items: center;
+  margin: 2px 0;
+}
+
+.insights-ring-svg {
+  transform: rotate(-90deg);
+  filter: drop-shadow(0 0 10px rgba(168, 85, 247, 0.35));
+}
+
+.insights-ring-track {
+  fill: none;
+  stroke: rgba(139, 92, 246, 0.18);
+  stroke-width: 7;
+}
+
+.insights-ring-fill {
+  fill: none;
+  stroke-width: 7;
+  stroke-linecap: round;
+  stroke-dashoffset: var(--ring-circ, 213.6);
+  animation: insightsRingSweep 880ms cubic-bezier(0.22, 1, 0.36, 1) calc(var(--ins-delay, 0ms) + 90ms) forwards;
+}
+
+.insights-ring-center {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 1.08rem;
+  color: var(--text-primary);
+}
+
+.insights-gauge-sub {
+  line-height: 1.35;
+}
+
+@keyframes insightsCardRise {
+  from { opacity: 0; transform: translate3d(0, 10px, 0) scale(0.98); }
+  to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+
+@keyframes insightsRingSweep {
+  from { stroke-dashoffset: var(--ring-circ, 213.6); }
+  to { stroke-dashoffset: var(--ring-offset, 0); }
+}
+
+.insights-wave-figure,
+.insights-bars-figure {
+  margin: 0;
+}
+
+.insights-inspector-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: rgba(20, 9, 40, 0.84);
+  border: 1px solid rgba(168, 85, 247, 0.36);
+  margin-bottom: 10px;
+}
+
+.insights-wave-shell {
+  width: 100%;
+  overflow: hidden;
+  border-radius: 12px;
+  background: radial-gradient(circle at 50% 0%, rgba(124, 58, 237, 0.16), rgba(9, 4, 18, 0.72));
+  border: 1px solid rgba(139, 92, 246, 0.25);
+  padding: 6px 4px 2px;
+}
+
+.insights-wave-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.insights-grid-line {
+  stroke: rgba(168, 85, 247, 0.14);
+  stroke-width: 1;
+}
+
+.insights-grid-line.strong {
+  stroke: rgba(168, 85, 247, 0.32);
+}
+
+.insights-avg-line {
+  stroke: rgba(251, 191, 36, 0.55);
+  stroke-width: 1.25;
+  stroke-dasharray: 4 4;
+}
+
+.insights-axis-lbl {
+  fill: var(--text-muted);
+  font-size: 9.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.insights-avg-lbl {
+  fill: #fbbf24;
+  font-size: 9.5px;
+  font-weight: 700;
+}
+
+.insights-peak-lbl {
+  fill: #fde047;
+  font-size: 9.5px;
+  font-weight: 700;
+}
+
+.insights-wave-area {
+  opacity: 0;
+  animation: insightsFadeUp 620ms var(--ease-out) 220ms forwards;
+}
+
+.insights-wave-line {
+  stroke-dasharray: 1200;
+  stroke-dashoffset: 1200;
+  animation: insightsLineDraw 1050ms cubic-bezier(0.22, 1, 0.36, 1) 80ms forwards;
+}
+
+@keyframes insightsLineDraw {
+  to { stroke-dashoffset: 0; }
+}
+
+@keyframes insightsFadeUp {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.insights-node-group {
+  cursor: pointer;
+  outline: none;
+}
+
+.insights-node-dot {
+  fill: #1c0a38;
+  stroke: #c084fc;
+  stroke-width: 2.2;
+  transition: transform 160ms var(--ease-out), fill 160ms ease, stroke 160ms ease;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.insights-node-group.is-peak .insights-node-dot {
+  fill: #fbbf24;
+  stroke: #fffbeb;
+}
+
+.insights-node-group.is-selected .insights-node-dot,
+.insights-node-group:focus-visible .insights-node-dot {
+  fill: #e879f9;
+  stroke: #ffffff;
+  transform: scale(1.38);
+}
+
+.insights-peak-pulse {
+  fill: rgba(251, 191, 36, 0.24);
+  stroke: rgba(251, 191, 36, 0.6);
+  stroke-width: 1;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: insightsPeakPulse 2.2s ease-in-out infinite;
+}
+
+@keyframes insightsPeakPulse {
+  0%, 100% { transform: scale(0.85); opacity: 0.9; }
+  50% { transform: scale(1.35); opacity: 0.25; }
+}
+
+.insights-bar-fill {
+  height: var(--bar-h, 6%);
+  transform-origin: bottom center;
+  animation: insightsBarGrow 640ms cubic-bezier(0.22, 1.18, 0.36, 1) calc(var(--bar-i, 0) * 55ms + 80ms) both;
+}
+
+.insights-bar-col.is-peak-bar .insights-bar-fill {
+  background: linear-gradient(180deg, #fde047 0%, #c084fc 65%, #7c3aed 100%);
+  box-shadow: 0 0 14px rgba(251, 191, 36, 0.45);
+}
+
+@keyframes insightsBarGrow {
+  from { transform: scaleY(0.06); opacity: 0.35; }
+  to { transform: scaleY(1); opacity: 1; }
+}
+
+.insights-meter-track {
+  width: 100%;
+  height: 8px;
+  border-radius: 99px;
+  background: rgba(15, 6, 30, 0.86);
+  border: 1px solid rgba(139, 92, 246, 0.26);
+  overflow: hidden;
+}
+
+.insights-meter-fill {
+  height: 100%;
+  width: var(--fill-w, 0%);
+  border-radius: 99px;
+  transform-origin: left center;
+  animation: insightsMeterFill 720ms cubic-bezier(0.22, 1, 0.36, 1) calc(var(--row-i, 0) * 65ms + 90ms) both;
+}
+
+.insights-meter-fill.flow-income {
+  background: linear-gradient(90deg, #059669, #34d399);
+}
+
+.insights-meter-fill.flow-expense {
+  background: linear-gradient(90deg, #e11d48, #fb7185);
+}
+
+.insights-meter-fill.flow-habit {
+  background: linear-gradient(90deg, #7c3aed, #c084fc, #fbbf24);
+}
+
+.insights-meter-fill.flow-goal {
+  background: linear-gradient(90deg, #9333ea, #e879f9);
+}
+
+@keyframes insightsMeterFill {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+
+.insights-spectrum-bar {
+  display: flex;
+  width: 100%;
+  height: 11px;
+  border-radius: 99px;
+  overflow: hidden;
+  gap: 2px;
+  background: rgba(9, 4, 18, 0.72);
+  padding: 2px;
+  border: 1px solid rgba(139, 92, 246, 0.3);
+}
+
+.insights-spectrum-seg {
+  display: block;
+  width: var(--seg-w, 10%);
+  height: 100%;
+  border-radius: 99px;
+  background: var(--seg-c, #c084fc);
+  transform-origin: left center;
+  animation: insightsMeterFill 640ms var(--ease-out) calc(var(--seg-i, 0) * 70ms + 120ms) both;
+}
+
+/* ==========================================================================
+   Custom Arcane Calendar Date & Month Picker Styles (Zero Native Inputs!)
+   ========================================================================== */
+
+.tp-mode-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.tp-tab-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 38px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: rgba(20, 9, 40, 0.78);
+  border: 1px solid rgba(139, 92, 246, 0.32);
+  color: var(--text-muted);
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease, transform 140ms ease;
+}
+
+.tp-tab-btn.active {
+  background: linear-gradient(135deg, rgba(124, 58, 237, 0.45), rgba(192, 132, 252, 0.28));
+  border-color: rgba(216, 180, 254, 0.75);
+  color: #ffffff;
+  box-shadow: 0 0 14px rgba(168, 85, 247, 0.3);
+}
+
+.tp-cal-panel,
+.tp-month-panel {
+  animation: fadeIn 180ms var(--ease-out) both;
+}
+
+.tp-cal-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.tp-cal-title {
+  flex: 1;
+  text-align: center;
+  font-size: 0.96rem;
+  color: var(--text-primary);
+}
+
+.tp-cal-weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+  text-align: center;
+  margin-bottom: 6px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--accent-300);
+}
+
+.tp-cal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.tp-cal-day {
+  aspect-ratio: 1;
+  min-height: 36px;
+  border-radius: 9px;
+  border: 1px solid transparent;
+  background: rgba(22, 10, 44, 0.65);
+  color: var(--text-primary);
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  transition: transform 130ms ease, background-color 140ms ease, border-color 140ms ease;
+}
+
+.tp-cal-day.outside {
+  opacity: 0.34;
+}
+
+.tp-cal-day.is-today {
+  border-color: rgba(251, 191, 36, 0.68);
+  color: #fde047;
+}
+
+.tp-cal-day.is-selected {
+  background: linear-gradient(135deg, #7c3aed, #c084fc);
+  border-color: #f5d0fe;
+  color: #ffffff;
+  box-shadow: 0 0 14px rgba(168, 85, 247, 0.55);
+  transform: scale(1.06);
+}
+
+.tp-cal-day:active {
+  transform: scale(0.94);
+}
+
+.tp-month-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.tp-month-cell {
+  min-height: 44px;
+  border-radius: 10px;
+  border: 1px solid rgba(139, 92, 246, 0.32);
+  background: rgba(22, 10, 44, 0.72);
+  color: var(--text-primary);
+  font-size: 0.86rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform 130ms ease, background-color 140ms ease, border-color 140ms ease;
+}
+
+.tp-month-cell.is-selected {
+  background: linear-gradient(135deg, #7c3aed, #c084fc);
+  border-color: #f5d0fe;
+  color: #ffffff;
+  box-shadow: 0 0 14px rgba(168, 85, 247, 0.55);
+}
+
+.tp-month-cell:active {
+  transform: scale(0.95);
+}
+
+/* ==========================================================================
+   Luka 1x-Tap Hit, Emotional Crying & Angry Escalation Animations
+   ========================================================================== */
+
+.spirit-eyes-hurt,
+.spirit-eyes-crying,
+.spirit-eyes-angry {
+  display: none;
+}
+
+.mina-hurt .spirit-eyes-open,
+.mina-crying .spirit-eyes-open,
+.mina-angry .spirit-eyes-open {
+  display: none;
+}
+
+.mina-hurt .spirit-eyes-hurt,
+.mina-crying .spirit-eyes-crying,
+.mina-angry .spirit-eyes-angry {
+  display: block;
+}
+
+.mina-hurt .spirit-svg {
+  filter: drop-shadow(0 6px 14px rgba(251, 191, 36, 0.55));
+}
+
+.mina-crying .spirit-svg {
+  filter: drop-shadow(0 6px 16px rgba(56, 189, 248, 0.52));
+}
+
+.mina-crying .spirit-body-group {
+  transform-origin: 40px 58px;
+  animation: lukaSobTremble 560ms ease-in-out infinite;
+}
+
+.mina-hurt .luka-tear-l,
+.mina-crying .luka-tear-l,
+.mina-crying .luka-tear-r {
+  animation: lukaTearDrop 1.15s ease-in infinite;
+}
+
+.mina-crying .luka-tear-r {
+  animation-delay: 0.45s;
+}
+
+.mina-angry .spirit-svg {
+  filter: drop-shadow(0 0 18px rgba(244, 63, 94, 0.78)) drop-shadow(0 0 8px rgba(168, 85, 247, 0.55));
+}
+
+.mina-angry .luka-ear-l {
+  transform-origin: 25px 32px;
+  transform: rotate(-28deg);
+}
+
+.mina-angry .luka-ear-r {
+  transform-origin: 55px 32px;
+  transform: rotate(28deg);
+}
+
+.mina-angry .spirit-body-group {
+  transform-origin: 40px 52px;
+  animation: lukaAngryShake 320ms ease-in-out infinite;
+}
+
+.mina-angry .luka-anger-mark {
+  transform-origin: 57px 23px;
+  animation: lukaAngerPulse 420ms ease-in-out infinite;
+}
+
+.cat-spirit-dock.luka-hit-recoil .spirit-body-group {
+  transform-origin: 40px 56px;
+  animation: lukaBonkRecoil 440ms cubic-bezier(0.22, 1.35, 0.36, 1) both;
+}
+
+.spirit-hit-pop {
+  font-size: 1rem;
+}
+
+@keyframes lukaBonkRecoil {
+  0% { transform: scale(1) rotate(0deg); }
+  22% { transform: scaleX(1.22) scaleY(0.76) translate3d(0, 6px, 0) rotate(-12deg); }
+  52% { transform: scaleX(0.9) scaleY(1.14) translate3d(0, -6px, 0) rotate(9deg); }
+  78% { transform: scaleX(1.05) scaleY(0.95) rotate(-4deg); }
+  100% { transform: scale(1) rotate(0deg); }
+}
+
+@keyframes lukaSobTremble {
+  0%, 100% { transform: translate3d(0, 0, 0) scaleY(0.98); }
+  50% { transform: translate3d(0, 2px, 0) scaleX(1.03) scaleY(0.95); }
+}
+
+@keyframes lukaTearDrop {
+  0% { opacity: 0; transform: translate3d(0, -1px, 0) scale(0.7); }
+  30% { opacity: 1; }
+  100% { opacity: 0; transform: translate3d(0, 8px, 0) scale(1.05); }
+}
+
+@keyframes lukaAngryShake {
+  0%, 100% { transform: translate3d(-2px, 0, 0) rotate(-3deg) scale(1.04); }
+  50% { transform: translate3d(2px, -2px, 0) rotate(3deg) scale(1.07); }
+}
+
+@keyframes lukaAngerPulse {
+  0%, 100% { transform: scale(0.9); opacity: 0.85; }
+  50% { transform: scale(1.24); opacity: 1; }
+}
+
+@media (max-width: 720px) {
+  .insights-gauge-card {
+    grid-column: span 6;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

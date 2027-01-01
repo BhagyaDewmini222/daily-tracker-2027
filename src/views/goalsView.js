@@ -39,7 +39,11 @@ export function renderGoalsView(container, store) {
       <article class="card">
         <form id="addGoalForm" class="goal-form">
           <input id="goalTitle" class="field" placeholder="Add a 2027 goal…" maxlength="200" required>
-          <input id="goalDeadline" class="field" type="date" aria-label="Optional deadline">
+          <input id="goalDeadline" type="hidden" value="">
+          <button type="button" class="time-trigger-btn tabular" id="pickGoalDeadlineBtn" aria-label="Choose optional goal deadline">
+            ${icon("Calendar", 15)}
+            <span id="goalDeadlineLabel">Optional deadline</span>
+          </button>
           <button type="submit" class="btn primary">${icon("Plus", 15)} Add goal</button>
         </form>
         <div class="quick-chips-row" aria-label="Quick deadline presets">
@@ -60,7 +64,11 @@ export function renderGoalsView(container, store) {
                     <form class="inner-tile" data-edit-goal-form="${esc(g.id)}">
                       <div class="goal-form">
                         <input class="field" name="title" value="${esc(g.title)}" maxlength="200" required>
-                        <input class="field" name="deadline" type="date" value="${esc(g.deadline)}">
+                        <input type="hidden" name="deadline" value="${esc(g.deadline)}">
+                        <button type="button" class="time-trigger-btn tabular" data-pick-edit-goal-date>
+                          ${icon("Calendar", 14)}
+                          <span>${g.deadline ? esc(formatShortDate(g.deadline)) : "No deadline"}</span>
+                        </button>
                         <div class="actions">
                           <button type="submit" class="btn small primary">Save</button>
                           <button type="button" class="btn small" data-cancel-edit-goal>Cancel</button>
@@ -101,10 +109,41 @@ export function renderGoalsView(container, store) {
     </div>
   `;
 
+  const setNewGoalDeadline = (val) => {
+    const inp = container.querySelector("#goalDeadline");
+    const lbl = container.querySelector("#goalDeadlineLabel");
+    if (inp) inp.value = val || "";
+    if (lbl) lbl.textContent = val ? formatShortDate(val) : "Optional deadline";
+  };
+
+  container.querySelector("#pickGoalDeadlineBtn")?.addEventListener("click", () => {
+    const cur = container.querySelector("#goalDeadline")?.value || "";
+    store.openDatePicker?.({
+      title: "Goal target deadline",
+      initialValue: cur,
+      allowClear: true,
+      onConfirm: (dateKey) => setNewGoalDeadline(dateKey),
+    });
+  });
+
   container.querySelectorAll("[data-goal-deadline]").forEach((btn) => {
+    btn.addEventListener("click", () => setNewGoalDeadline(btn.dataset.goalDeadline));
+  });
+
+  container.querySelectorAll("[data-pick-edit-goal-date]").forEach((btn) => {
     btn.addEventListener("click", () => {
-      const inp = container.querySelector("#goalDeadline");
-      if (inp) inp.value = btn.dataset.goalDeadline;
+      const form = btn.closest("[data-edit-goal-form]");
+      const inp = form?.querySelector("[name='deadline']");
+      store.openDatePicker?.({
+        title: "Edit goal deadline",
+        initialValue: inp?.value || "",
+        allowClear: true,
+        onConfirm: (dateKey) => {
+          if (inp) inp.value = dateKey || "";
+          const span = btn.querySelector("span");
+          if (span) span.textContent = dateKey ? formatShortDate(dateKey) : "No deadline";
+        },
+      });
     });
   });
 
@@ -114,7 +153,7 @@ export function renderGoalsView(container, store) {
     const deadline = container.querySelector("#goalDeadline")?.value || "";
     if (store.addGoal({ title, deadline })) {
       container.querySelector("#goalTitle").value = "";
-      container.querySelector("#goalDeadline").value = "";
+      setNewGoalDeadline("");
     }
   });
 
