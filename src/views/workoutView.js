@@ -1,14 +1,14 @@
 
 const GOALS = [
-  "Slim & Toned Body", "Curvy Body", "Hourglass Shape",
-  "Glute Growth", "Bigger & Stronger Legs",
-  "Flat & Strong Core", "Strong Arms", "Muscle Building",
-  "Weight Management", "Full Body Fitness",
-  "Flexibility", "Better Posture", "Endurance & Stamina"
+  "Slim & Toned Body","Curvy Body","Hourglass Shape",
+  "Glute Growth","Bigger & Stronger Legs",
+  "Flat & Strong Core","Strong Arms","Muscle Building",
+  "Weight Management","Full Body Fitness",
+  "Flexibility","Better Posture","Endurance & Stamina"
 ];
 
 const EXERCISES = [
-  {name:"Squats",icon:"🧍‍♀️",areas:[0,1,2,3,4,7,8,9],sets:"3 × 12",time:"8 min",rest:45,how:"Stand with feet shoulder-width apart. Push hips back, bend knees and lower yourself. Keep chest lifted and stand slowly."},
+  {name:"Squats",icon:"🏋️‍♀️",areas:[0,1,2,3,4,7,8,9],sets:"3 × 12",time:"8 min",rest:45,how:"Stand with feet shoulder-width apart. Push hips back, bend knees and lower yourself. Keep chest lifted and stand slowly."},
   {name:"Glute Bridges",icon:"🌉",areas:[0,1,2,3,9],sets:"3 × 15",time:"7 min",rest:45,how:"Lie on your back with knees bent. Squeeze your glutes and lift your hips. Pause, then lower slowly."},
   {name:"Donkey Kicks",icon:"🦵",areas:[1,2,3,4],sets:"3 × 12 each leg",time:"6 min",rest:40,how:"Start on hands and knees. Lift one bent leg towards the ceiling. Keep your back steady and change legs."},
   {name:"Fire Hydrants",icon:"🐕",areas:[1,2,3],sets:"3 × 12 each side",time:"6 min",rest:40,how:"Start on hands and knees. Lift one bent leg sideways while keeping hips stable. Repeat on the other side."},
@@ -39,96 +39,106 @@ function saveData(data) {
 
 export function renderWorkoutView(container) {
   const data = readData();
-  data.goals = data.goals || [];
   data.done = data.done || [];
-  let activeGoal = data.activeGoal || data.goals[0] || "";
+
+  let activeGoal = "";
   let seconds = 0;
   let interval = null;
 
   function render() {
+    if (interval) clearInterval(interval);
+    interval = null;
+    seconds = 0;
+
+    if (!activeGoal) {
+      container.innerHTML = `
+        <div class="stack">
+          <div class="page-header">
+            <div>
+              <h1 class="page-title">🦋 Dream Body</h1>
+              <p class="small muted">Choose your fitness journey.</p>
+            </div>
+          </div>
+
+          <article class="card">
+            <h2>✨ Choose Your Goal</h2>
+            <p class="small muted">Touch a goal to explore its workouts.</p>
+            <div class="stack-sm">
+              ${GOALS.map((g,i)=>`
+                <button data-goal="${i}" class="inner-tile row"
+                  style="width:100%;text-align:left;cursor:pointer;padding:20px">
+                  <span style="font-size:25px">🌸</span>
+                  <strong style="flex:1">${g}</strong>
+                  <span>›</span>
+                </button>
+              `).join("")}
+            </div>
+          </article>
+        </div>
+      `;
+
+      container.querySelectorAll("[data-goal]").forEach(btn=>{
+        btn.onclick=()=>{
+          activeGoal=GOALS[Number(btn.dataset.goal)];
+          render();
+        };
+      });
+      return;
+    }
+
     const index = GOALS.indexOf(activeGoal);
-    const exercises = EXERCISES.filter(e => e.areas.includes(index));
+    const exercises = EXERCISES.filter(e=>e.areas.includes(index));
 
     container.innerHTML = `
       <div class="stack">
         <div class="page-header">
+          <button class="btn small" id="goalBack">← Back</button>
           <div>
-            <h1 class="page-title">🦋 Dream Body</h1>
-            <p class="small muted">Build strength. Move with confidence.</p>
+            <h1 class="page-title">🌸 ${activeGoal}</h1>
+            <p class="small muted">${exercises.length} guided exercises</p>
           </div>
         </div>
 
         <article class="card">
-          <h2>✨ Choose Your Goal</h2>
-          <p class="small muted">Choose one or more fitness goals.</p>
+          <h2>✨ Your Workout Plan</h2>
           <div class="stack-sm">
-            ${GOALS.map((g,i)=>`
-              <button class="inner-tile row" data-goal="${i}"
-                style="width:100%;text-align:left;cursor:pointer;
-                border:1px solid ${activeGoal===g?"#a855f7":"transparent"};
-                background:${activeGoal===g?"rgba(139,50,220,.2)":""}">
-                <span>${data.goals.includes(g)?"☑️":"⬜"}</span>
-                <strong>${g}</strong>
-                <span style="margin-left:auto">›</span>
-              </button>
+            ${exercises.map(e=>`
+              <div class="inner-tile" style="padding:16px">
+                <div style="font-size:58px;text-align:center;padding:12px">${e.icon}</div>
+                <h3 style="text-align:center">${e.name}</h3>
+                <div class="row wrap" style="justify-content:center">
+                  <span class="badge">${e.time}</span>
+                  <span class="badge">${e.sets}</span>
+                  <span class="badge">${e.rest}s rest</span>
+                </div>
+                <button class="btn small" style="width:100%;margin-top:12px"
+                  data-learn="${e.name}">📖 Learn More</button>
+                <button class="btn small ${data.done.includes(e.name)?"primary":""}"
+                  style="width:100%;margin-top:8px" data-done="${e.name}">
+                  ${data.done.includes(e.name)?"✓ Completed":"Mark Completed"}
+                </button>
+              </div>
             `).join("")}
           </div>
-          <p class="small muted">${data.goals.length} goals selected</p>
         </article>
 
-        ${activeGoal ? `
-          <article class="card">
-            <h2>🌸 ${activeGoal} Workout</h2>
-            <p class="small muted">${exercises.length} exercises for this goal.</p>
-            <div class="stack-sm">
-              ${exercises.map(e=>`
-                <div class="inner-tile" style="padding:15px">
-                  <div style="font-size:55px;text-align:center;
-                    padding:12px;background:rgba(160,80,180,.1);
-                    border-radius:14px">${e.icon}</div>
-                  <h3 style="text-align:center">${e.name}</h3>
-                  <div class="row wrap" style="justify-content:center">
-                    <span class="badge">${e.time}</span>
-                    <span class="badge">${e.sets}</span>
-                  </div>
-                  <p class="small muted" style="text-align:center">
-                    Rest: ${e.rest} seconds
-                  </p>
-                  <button class="btn small" style="width:100%"
-                    data-learn="${e.name}">📖 Learn More</button>
-                  <button class="btn small ${data.done.includes(e.name)?"primary":""}"
-                    style="width:100%;margin-top:8px"
-                    data-done="${e.name}">
-                    ${data.done.includes(e.name)?"✓ Completed":"Mark Completed"}
-                  </button>
-                </div>
-              `).join("")}
-            </div>
-          </article>
+        <article class="card">
+          <h2>⏱️ Workout Timer</h2>
+          <div id="timerDisplay" style="font-size:44px;text-align:center;font-weight:800">00:00</div>
+          <div class="row wrap" style="justify-content:center">
+            <button class="btn primary" id="startTimer">▶ Start</button>
+            <button class="btn" id="pauseTimer">Ⅱ Pause</button>
+            <button class="btn" id="resetTimer">↻ Reset</button>
+          </div>
+        </article>
 
-          <article class="card">
-            <h2>⏱️ Workout Timer</h2>
-            <div id="timerDisplay" style="font-size:44px;text-align:center;font-weight:800">00:00</div>
-            <div class="row wrap" style="justify-content:center">
-              <button class="btn primary" id="startTimer">▶ Start</button>
-              <button class="btn" id="pauseTimer">Ⅱ Pause</button>
-              <button class="btn" id="resetTimer">↻ Reset</button>
-            </div>
-          </article>
-
-          <article class="card">
-            <h2>🏆 Your Progress</h2>
-            <p>${exercises.filter(e=>data.done.includes(e.name)).length} / ${exercises.length} completed</p>
-            <div class="progress-track">
-              <div class="progress-fill" style="width:${exercises.length?exercises.filter(e=>data.done.includes(e.name)).length/exercises.length*100:0}%"></div>
-            </div>
-          </article>
-        ` : `
-          <article class="card">
-            <h2>🌙 Choose a goal to begin</h2>
-            <p class="small muted">Select a goal above to see its workout plan.</p>
-          </article>
-        `}
+        <article class="card">
+          <h2>🏆 Workout Progress</h2>
+          <p>${exercises.filter(e=>data.done.includes(e.name)).length} / ${exercises.length} completed</p>
+          <div class="progress-track">
+            <div class="progress-fill" style="width:${exercises.length?exercises.filter(e=>data.done.includes(e.name)).length/exercises.length*100:0}%"></div>
+          </div>
+        </article>
       </div>
 
       <div id="exerciseModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.85);z-index:99999;align-items:center;justify-content:center;padding:18px">
@@ -136,27 +146,17 @@ export function renderWorkoutView(container) {
       </div>
     `;
 
-    container.querySelectorAll("[data-goal]").forEach(btn=>{
-      btn.onclick=()=>{
-        const goal=GOALS[Number(btn.dataset.goal)];
-        if(data.goals.includes(goal)){
-          data.goals=data.goals.filter(g=>g!==goal);
-        } else {
-          data.goals.push(goal);
-        }
-        activeGoal=goal;
-        data.activeGoal=goal;
-        saveData(data);
-        render();
-      };
-    });
+    container.querySelector("#goalBack").onclick=()=>{
+      activeGoal="";
+      render();
+    };
 
     container.querySelectorAll("[data-learn]").forEach(btn=>{
       btn.onclick=()=>{
         const e=EXERCISES.find(x=>x.name===btn.dataset.learn);
         const modal=container.querySelector("#exerciseModal");
         container.querySelector("#modalContent").innerHTML=`
-          <div style="font-size:55px;text-align:center">${e.icon}</div>
+          <div style="font-size:60px;text-align:center">${e.icon}</div>
           <h2>${e.name}</h2>
           <p><strong>How to do it</strong></p>
           <p class="small">${e.how}</p>
@@ -181,21 +181,20 @@ export function renderWorkoutView(container) {
     });
 
     const display=container.querySelector("#timerDisplay");
-    if(display){
-      const update=()=>{
-        display.textContent=String(Math.floor(seconds/60)).padStart(2,"0")+":"+String(seconds%60).padStart(2,"0");
-      };
-      container.querySelector("#startTimer").onclick=()=>{
-        if(interval)return;
-        interval=setInterval(()=>{seconds++;update();},1000);
-      };
-      container.querySelector("#pauseTimer").onclick=()=>{
-        clearInterval(interval);interval=null;
-      };
-      container.querySelector("#resetTimer").onclick=()=>{
-        clearInterval(interval);interval=null;seconds=0;update();
-      };
-    }
+    const update=()=>{
+      display.textContent=String(Math.floor(seconds/60)).padStart(2,"0")+":"+String(seconds%60).padStart(2,"0");
+    };
+
+    container.querySelector("#startTimer").onclick=()=>{
+      if(interval)return;
+      interval=setInterval(()=>{seconds++;update();},1000);
+    };
+    container.querySelector("#pauseTimer").onclick=()=>{
+      clearInterval(interval);interval=null;
+    };
+    container.querySelector("#resetTimer").onclick=()=>{
+      clearInterval(interval);interval=null;seconds=0;update();
+    };
   }
 
   render();
