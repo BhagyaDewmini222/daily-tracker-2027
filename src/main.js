@@ -31,6 +31,7 @@ import { PermissionOnboardingModal } from "./views/permissionOnboarding.js";
 import { renderProfileView } from "./views/profileView.js";
 import { renderProgressView } from "./views/progressView.js";
 import { renderRemindersView } from "./views/remindersView.js";
+import { renderWorkoutView } from "./views/workoutView.js";
 import { ArcaneTimePicker } from "./views/timePicker.js";
 
 const VIEW_MAP = {
