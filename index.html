@@ -24,7 +24,8 @@
   <link rel="stylesheet" href="./styles/app.css">
 </head>
 <body>
-  <!-- Cute Creative Luka Witch-Cat Loading Screen -->
+
+  <!-- Loading Screen -->
   <div id="appSplashLoader" class="luka-splash-loader" role="status" aria-live="polite" aria-label="Loading MY 2027">
     <div class="luka-loader-card">
       <div class="luka-loader-scene" aria-hidden="true">
@@ -85,18 +86,15 @@
   </div>
 
   <a class="skip-link" href="#mainContent">Skip to content</a>
-
   <div id="forestBackdrop" class="forest-backdrop" aria-hidden="true"></div>
 
   <div id="app" class="app-shell">
     <aside id="sidebar" class="sidebar" aria-label="Workspace navigation"></aside>
-
     <div id="drawerBackdrop" class="drawer-backdrop hidden" data-close-drawer aria-hidden="true"></div>
 
     <div class="workspace-col">
-
-      <!-- Mobile Header -->
       <header class="mobile-topbar" aria-label="Mobile header">
+
         <button
           type="button"
           class="mobile-cat-logo-btn"
@@ -104,6 +102,16 @@
           data-toggle-drawer
           aria-label="Open MY 2027 navigation menu"
           aria-expanded="false">
+        </button>
+
+        <!-- Back Button -->
+        <button
+          type="button"
+          id="backBtnMobile"
+          class="btn small ghost"
+          aria-label="Go back"
+          style="padding:6px 9px;min-width:34px">
+          ←
         </button>
 
         <div class="mobile-brand">
@@ -119,7 +127,6 @@
             aria-label="Create account">
             ♡ Create Account
           </button>
-
           <span class="clock-chip tabular" id="clockMobile" aria-label="Current time">--:--</span>
         </div>
       </header>
@@ -135,7 +142,6 @@
     </div>
 
     <nav class="bottom-nav" id="bottomnav" aria-label="Primary mobile navigation"></nav>
-
     <div id="moreSheet" class="overlay hidden" aria-hidden="true"></div>
     <div id="timePickerModal" class="overlay hidden" aria-hidden="true"></div>
     <div id="permissionModal" class="overlay hidden" aria-hidden="true"></div>
