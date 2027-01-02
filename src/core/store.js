@@ -43,6 +43,7 @@ export const PAGES = [
   { id: "Progress", label: "Insights", group: "PLAN", primary: true },
   { id: "Habits", label: "Habits", group: "RITUALS", primary: true },
   { id: "Goals", label: "Goals & Vision", group: "RITUALS", primary: false },
+  { id: "Workout", label: "Dream Body", group: "RITUALS", primary: false },
   { id: "Reminders", label: "Reminders", group: "RITUALS", primary: false },
   { id: "Journal", label: "Journal", group: "LIFE", primary: false },
   { id: "Mood", label: "Mood", group: "LIFE", primary: false },
