@@ -1,37 +1,36 @@
+
 const GOALS = [
-  "Slim & Toned Body",
-  "Curvy Body",
-  "Hourglass Shape",
-  "Glute Growth",
-  "Bigger & Stronger Legs",
-  "Flat & Strong Core",
-  "Strong Arms",
-  "Muscle Building",
-  "Weight Management",
-  "Full Body Fitness",
-  "Flexibility",
-  "Better Posture",
-  "Endurance & Stamina"
+  "Slim & Toned Body", "Curvy Body", "Hourglass Shape",
+  "Glute Growth", "Bigger & Stronger Legs",
+  "Flat & Strong Core", "Strong Arms", "Muscle Building",
+  "Weight Management", "Full Body Fitness",
+  "Flexibility", "Better Posture", "Endurance & Stamina"
 ];
 
 const EXERCISES = [
-  { name:"Squats", emoji:"🧍‍♀️", area:"Legs & Glutes", sets:"3 × 12", rest:45, time:"8 min", how:"Stand with feet shoulder-width apart. Bend your knees and hips, lower your body, then slowly stand up." },
-  { name:"Glute Bridges", emoji:"🌉", area:"Glutes", sets:"3 × 15", rest:45, time:"7 min", how:"Lie on your back with knees bent. Lift your hips, squeeze your glutes, then lower slowly." },
-  { name:"Plank", emoji:"💪", area:"Core", sets:"3 × 20 sec", rest:40, time:"4 min", how:"Place your forearms on the floor. Keep your body straight and your core gently engaged." },
-  { name:"Reverse Lunges", emoji:"🦵", area:"Legs", sets:"2 × 10 each leg", rest:45, time:"7 min", how:"Step one foot backwards, bend both knees gently, then return to standing. Alternate legs." },
-  { name:"Wall Push-ups", emoji:"🙌", area:"Arms & Chest", sets:"2 × 12", rest:40, time:"5 min", how:"Place your hands on a wall. Bend your elbows to bring your chest closer, then push away." },
-  { name:"Bird Dog", emoji:"🐦", area:"Core & Posture", sets:"2 × 10 each side", rest:30, time:"5 min", how:"Start on hands and knees. Extend opposite arm and leg, pause, then switch sides." },
-  { name:"Standing Stretch", emoji:"🧘‍♀️", area:"Flexibility", sets:"2 × 30 sec", rest:20, time:"5 min", how:"Stretch gently without bouncing. Breathe slowly and never force a painful movement." }
+  {name:"Squats",icon:"🧍‍♀️",areas:["Slim & Toned Body","Curvy Body","Hourglass Shape","Glute Growth","Bigger & Stronger Legs","Muscle Building","Weight Management","Full Body Fitness"],sets:"3 × 12",time:"8 min",rest:45,how:"Stand with feet shoulder-width apart. Push your hips back, bend your knees and lower yourself. Keep your chest lifted. Slowly stand up."},
+  {name:"Glute Bridges",icon:"🌉",areas:["Curvy Body","Hourglass Shape","Glute Growth","Slim & Toned Body","Full Body Fitness"],sets:"3 × 15",time:"7 min",rest:45,how:"Lie on your back with knees bent and feet flat. Squeeze your glutes and lift your hips. Pause briefly, then lower slowly."},
+  {name:"Donkey Kicks",icon:"🦵",areas:["Curvy Body","Hourglass Shape","Glute Growth","Bigger & Stronger Legs"],sets:"3 × 12 each leg",time:"6 min",rest:40,how:"Start on hands and knees. Keeping your knee bent, lift one foot towards the ceiling. Avoid arching your lower back. Change legs."},
+  {name:"Fire Hydrants",icon:"🐕",areas:["Curvy Body","Hourglass Shape","Glute Growth"],sets:"3 × 12 each side",time:"6 min",rest:40,how:"Start on hands and knees. Keeping your knee bent, lift one leg out to the side. Keep your hips stable and switch sides."},
+  {name:"Reverse Lunges",icon:"🦵",areas:["Slim & Toned Body","Bigger & Stronger Legs","Glute Growth","Muscle Building","Full Body Fitness"],sets:"2 × 10 each leg",time:"7 min",rest:45,how:"Stand tall. Step one foot backwards and bend both knees gently. Push through your front foot to return. Alternate legs."},
+  {name:"Plank",icon:"💪",areas:["Slim & Toned Body","Hourglass Shape","Flat & Strong Core","Weight Management","Full Body Fitness"],sets:"3 × 20 sec",time:"4 min",rest:40,how:"Place your forearms on the floor. Extend your legs and keep your body in a straight line. Gently tighten your core and breathe."},
+  {name:"Dead Bug",icon:"🧘‍♀️",areas:["Slim & Toned Body","Hourglass Shape","Flat & Strong Core","Better Posture"],sets:"2 × 10 each side",time:"5 min",rest:30,how:"Lie on your back with arms up and knees bent. Slowly lower opposite arm and leg. Keep your lower back comfortable against the floor."},
+  {name:"Bicycle Crunches",icon:"🚴‍♀️",areas:["Slim & Toned Body","Hourglass Shape","Flat & Strong Core"],sets:"2 × 12 each side",time:"5 min",rest:35,how:"Lie on your back. Bring one knee towards your chest while turning your opposite shoulder gently towards it. Alternate sides."},
+  {name:"Wall Push-ups",icon:"🙌",areas:["Strong Arms","Muscle Building","Full Body Fitness"],sets:"2 × 12",time:"5 min",rest:40,how:"Stand facing a wall. Place your hands on it at shoulder height. Bend your elbows to move closer, then push back."},
+  {name:"Arm Circles",icon:"💫",areas:["Strong Arms","Slim & Toned Body","Flexibility","Full Body Fitness"],sets:"2 × 30 sec",time:"3 min",rest:20,how:"Stand tall and extend your arms sideways. Make small controlled circles, then reverse direction."},
+  {name:"Bird Dog",icon:"🐦",areas:["Flat & Strong Core","Better Posture","Full Body Fitness"],sets:"2 × 10 each side",time:"5 min",rest:30,how:"Start on hands and knees. Extend your opposite arm and leg. Keep your back steady, pause, and switch sides."},
+  {name:"Cat-Cow Stretch",icon:"🐈",areas:["Flexibility","Better Posture","Full Body Fitness"],sets:"2 × 10",time:"4 min",rest:20,how:"Start on hands and knees. Gently round your back while breathing out. Then lift your chest and gently arch while breathing in."},
+  {name:"Standing Stretch",icon:"🧘",areas:["Flexibility","Better Posture","Slim & Toned Body"],sets:"2 × 30 sec",time:"5 min",rest:20,how:"Stand comfortably. Stretch your arms overhead and gently reach from side to side. Never force a painful movement."},
+  {name:"March in Place",icon:"🚶‍♀️",areas:["Weight Management","Endurance & Stamina","Full Body Fitness"],sets:"3 × 1 min",time:"5 min",rest:30,how:"Stand tall and march gently in place. Lift your knees comfortably and move your arms naturally."},
+  {name:"Step Jacks",icon:"⭐",areas:["Weight Management","Endurance & Stamina","Full Body Fitness"],sets:"2 × 30 sec",time:"4 min",rest:30,how:"Step one foot sideways while raising your arms. Return to the middle and repeat on the other side. Keep the movement controlled."},
+  {name:"Wall Sit",icon:"🪑",areas:["Bigger & Stronger Legs","Muscle Building","Endurance & Stamina"],sets:"2 × 20 sec",time:"4 min",rest:45,how:"Lean your back against a wall. Walk your feet forward and slide down slightly. Hold a comfortable position."}
 ];
 
 const KEY = "my2027-dream-body";
 
 function readData() {
-  try {
-    return JSON.parse(localStorage.getItem(KEY)) || {};
-  } catch {
-    return {};
-  }
+  try { return JSON.parse(localStorage.getItem(KEY)) || {}; }
+  catch { return {}; }
 }
 
 function saveData(data) {
@@ -40,137 +39,195 @@ function saveData(data) {
 
 export function renderWorkoutView(container) {
   const data = readData();
-  const selected = data.goals || [];
-  const done = data.done || [];
+  data.goals = data.goals || [];
+  data.done = data.done || [];
 
-  container.innerHTML = `
-    <div class="stack">
-      <div class="page-header">
-        <div>
-          <h1 class="page-title">🦋 Dream Body</h1>
-          <p class="small muted">Build strength. Move with confidence. Love your body.</p>
+  let activeGoal = data.activeGoal || data.goals[0] || "";
+  let timer = 0;
+  let interval = null;
+
+  function render() {
+    const exercises = EXERCISES.filter(e =>
+      e.areas.includes(activeGoal)
+    );
+
+    container.innerHTML = `
+      <div class="stack">
+        <div class="page-header">
+          <div>
+            <h1 class="page-title">🦋 Dream Body</h1>
+            <p class="small muted">Your fitness journey starts here.</p>
+          </div>
         </div>
+
+        <article class="card">
+          <h2>✨ Choose Your Goal</h2>
+          <p class="small muted">Select your favourite fitness goals.</p>
+          <div class="stack-sm">
+            ${GOALS.map(g => `
+              <button class="inner-tile row"
+                data-goal="${g}"
+                style="width:100%;text-align:left;cursor:pointer;
+                border:1px solid ${data.goals.includes(g) ? "#a855f7" : "transparent"};
+                background:${activeGoal===g ? "rgba(139,50,220,.25)" : ""}">
+                <span>${data.goals.includes(g) ? "☑️" : "⬜"}</span>
+                <strong>${g}</strong>
+                <span style="margin-left:auto">›</span>
+              </button>
+            `).join("")}
+          </div>
+          <p class="small muted">${data.goals.length} goals selected</p>
+        </article>
+
+        ${activeGoal ? `
+          <article class="card">
+            <h2>🌸 ${activeGoal}</h2>
+            <p class="small muted">${exercises.length} exercises for your selected goal.</p>
+            <div class="stack-sm">
+              ${exercises.map(e => {
+                const id = e.name;
+                const completed = data.done.includes(id);
+                return `
+                  <div class="inner-tile" style="padding:15px">
+                    <div style="text-align:center;font-size:52px;
+                      padding:12px;background:rgba(160,80,180,.10);
+                      border-radius:14px">${e.icon}</div>
+                    <h3 style="text-align:center">${e.name}</h3>
+                    <div class="row wrap" style="justify-content:center">
+                      <span class="badge">${e.time}</span>
+                      <span class="badge">${e.sets}</span>
+                    </div>
+                    <p class="small muted" style="text-align:center">
+                      Rest: ${e.rest} seconds
+                    </p>
+                    <button class="btn small" style="width:100%"
+                      data-learn="${id}">📖 Learn More</button>
+                    <button class="btn small ${completed ? "primary" : ""}"
+                      style="width:100%;margin-top:8px"
+                      data-done="${id}">
+                      ${completed ? "✓ Completed" : "Mark Completed"}
+                    </button>
+                  </div>
+                `;
+              }).join("")}
+            </div>
+          </article>
+
+          <article class="card">
+            <h2>⏱️ Workout Timer</h2>
+            <div id="timerDisplay" style="font-size:44px;
+              text-align:center;font-weight:800">00:00</div>
+            <div class="row wrap" style="justify-content:center">
+              <button class="btn primary" id="startWorkout">▶ Start Workout</button>
+              <button class="btn" id="pauseWorkout">Ⅱ Pause</button>
+              <button class="btn" id="resetWorkout">↻ Reset</button>
+            </div>
+          </article>
+
+          <article class="card">
+            <h2>🏆 Your Progress</h2>
+            <p>${exercises.filter(e=>data.done.includes(e.name)).length}
+              / ${exercises.length} exercises completed</p>
+            <div class="progress-track">
+              <div class="progress-fill" style="width:${
+                exercises.length ? exercises.filter(e=>data.done.includes(e.name)).length / exercises.length * 100 : 0
+              }%"></div>
+            </div>
+          </article>
+        ` : `
+          <article class="card">
+            <h2>🌙 Select a goal to begin</h2>
+            <p class="muted small">Choose one of the goals above to see its workout plan.</p>
+          </article>
+        `}
       </div>
 
-      <article class="card">
-        <h2>✨ Choose Your Goals</h2>
-        <p class="small muted">Select one or more goals.</p>
-        <div class="stack-sm">
-          ${GOALS.map((g,i)=>`
-            <label class="inner-tile row" style="cursor:pointer">
-              <input type="checkbox" data-goal="${i}"
-                ${selected.includes(g)?"checked":""}>
-              <span>${g}</span>
-            </label>
-          `).join("")}
+      <div id="exerciseModal" style="display:none;position:fixed;
+        inset:0;background:rgba(0,0,0,.85);z-index:99999;
+        align-items:center;justify-content:center;padding:18px">
+        <div class="card" id="modalContent"
+          style="width:100%;max-width:430px;max-height:85vh;overflow:auto">
         </div>
-        <p class="small muted" id="goalCount">${selected.length} goals selected</p>
-      </article>
+      </div>
+    `;
 
-      <article class="card">
-        <h2>🌙 Your Workout Guide</h2>
-        <p class="small muted">Beginner-friendly exercises with instructions and rest times.</p>
-        <div class="stack-sm">
-          ${EXERCISES.map((e,i)=>`
-            <div class="inner-tile">
-              <div class="row wrap">
-                <div style="font-size:32px">${e.emoji}</div>
-                <div style="flex:1;min-width:130px">
-                  <strong>${e.name}</strong>
-                  <div class="xs muted">${e.area}</div>
-                </div>
-                <span class="badge">${e.time}</span>
-              </div>
-              <p class="small">${e.how}</p>
-              <div class="row wrap small muted">
-                <span>Sets: ${e.sets}</span>
-                <span>Rest: ${e.rest} sec</span>
-              </div>
-              <button class="btn small ${done.includes(i)?"primary":""}"
-                data-done="${i}">
-                ${done.includes(i)?"✓ Completed":"Mark completed"}
-              </button>
-            </div>
-          `).join("")}
-        </div>
-      </article>
-
-      <article class="card">
-        <h2>⏱️ Workout Rest Timer</h2>
-        <div style="font-size:42px;text-align:center;font-weight:800"
-          id="workoutTimer">00:45</div>
-        <div class="row" style="justify-content:center">
-          <button class="btn small" id="timerStart">Start</button>
-          <button class="btn small" id="timerReset">Reset</button>
-        </div>
-        <p class="xs muted" style="text-align:center">
-          Default rest time: 45 seconds
-        </p>
-      </article>
-
-      <article class="card">
-        <h2>🏆 Weekly Progress</h2>
-        <h3>${done.length} / ${EXERCISES.length} exercises completed</h3>
-        <div class="progress-track">
-          <div class="progress-fill"
-            style="width:${done.length/EXERCISES.length*100}%"></div>
-        </div>
-      </article>
-    </div>
-  `;
-
-  container.querySelectorAll("[data-goal]").forEach(cb=>{
-    cb.addEventListener("change",()=>{
-      const goals=[...container.querySelectorAll("[data-goal]:checked")]
-        .map(x=>GOALS[Number(x.dataset.goal)]);
-      data.goals=goals;
-      saveData(data);
-      container.querySelector("#goalCount").textContent =
-        goals.length+" goals selected";
+    container.querySelectorAll("[data-goal]").forEach(btn => {
+      btn.onclick = () => {
+        const goal = btn.dataset.goal;
+        if (data.goals.includes(goal)) {
+          data.goals = data.goals.filter(g => g !== goal);
+        } else {
+          data.goals.push(goal);
+        }
+        activeGoal = goal;
+        data.activeGoal = activeGoal;
+        saveData(data);
+        render();
+      };
     });
-  });
 
-  container.querySelectorAll("[data-done]").forEach(btn=>{
-    btn.addEventListener("click",()=>{
-      const i=Number(btn.dataset.done);
-      const list=data.done||[];
-      data.done=list.includes(i)?list.filter(x=>x!==i):[...list,i];
-      saveData(data);
-      renderWorkoutView(container);
+    container.querySelectorAll("[data-learn]").forEach(btn => {
+      btn.onclick = () => {
+        const exercise = EXERCISES.find(e => e.name === btn.dataset.learn);
+        const modal = container.querySelector("#exerciseModal");
+        container.querySelector("#modalContent").innerHTML = `
+          <div style="text-align:center;font-size:55px">${exercise.icon}</div>
+          <h2>${exercise.name}</h2>
+          <p><strong>How to do it:</strong></p>
+          <p class="small">${exercise.how}</p>
+          <p><strong>Sets & Reps:</strong> ${exercise.sets}</p>
+          <p><strong>Duration:</strong> ${exercise.time}</p>
+          <p><strong>Rest:</strong> ${exercise.rest} seconds</p>
+          <p class="small muted">Move slowly, breathe normally and stop if you feel pain.</p>
+          <button class="btn primary" id="closeModal" style="width:100%">Close</button>
+        `;
+        modal.style.display = "flex";
+        container.querySelector("#closeModal").onclick = () => {
+          modal.style.display = "none";
+        };
+      };
     });
-  });
 
-  let seconds=45;
-  let interval=null;
-  const display=container.querySelector("#workoutTimer");
-  const update=()=>{
-    display.textContent=
-      String(Math.floor(seconds/60)).padStart(2,"0")+":"+
-      String(seconds%60).padStart(2,"0");
-  };
+    container.querySelectorAll("[data-done]").forEach(btn => {
+      btn.onclick = () => {
+        const id = btn.dataset.done;
+        data.done = data.done.includes(id)
+          ? data.done.filter(x => x !== id)
+          : [...data.done, id];
+        saveData(data);
+        render();
+      };
+    });
 
-  container.querySelector("#timerStart").onclick=()=>{
-    if(interval) {
-      clearInterval(interval);
-      interval=null;
-      return;
-    }
-    interval=setInterval(()=>{
-      if(seconds>0) {
-        seconds--;
-        update();
-      } else {
+    const display = container.querySelector("#timerDisplay");
+    if (display) {
+      const update = () => {
+        display.textContent =
+          String(Math.floor(timer/60)).padStart(2,"0") + ":" +
+          String(timer%60).padStart(2,"0");
+      };
+
+      container.querySelector("#startWorkout").onclick = () => {
+        if (interval) return;
+        interval = setInterval(() => {
+          timer++;
+          update();
+        }, 1000);
+      };
+
+      container.querySelector("#pauseWorkout").onclick = () => {
         clearInterval(interval);
-        interval=null;
-        alert("Rest time finished! ✨");
-      }
-    },1000);
-  };
+        interval = null;
+      };
 
-  container.querySelector("#timerReset").onclick=()=>{
-    clearInterval(interval);
-    interval=null;
-    seconds=45;
-    update();
-  };
+      container.querySelector("#resetWorkout").onclick = () => {
+        clearInterval(interval);
+        interval = null;
+        timer = 0;
+        update();
+      };
+    }
+  }
+
+  render();
 }
