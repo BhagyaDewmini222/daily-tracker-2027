@@ -39,6 +39,7 @@ const VIEW_MAP = {
   Calendar: renderCalendarView,
   Progress: renderProgressView,
   Goals: renderGoalsView,
+  Workout: renderWorkoutView,
   Habits: renderHabitsView,
   Journal: renderJournalView,
   Mood: renderMoodView,
