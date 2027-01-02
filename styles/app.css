@@ -5438,3 +5438,16 @@ html[data-perf="lite"] .cat-spirit-btn .spirit-svg {
     scroll-behavior: auto !important;
   }
 }
+.mobile-top-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.create-account-shortcut {
+  white-space: nowrap;
+  padding: 7px 9px;
+  font-size: 11px;
+  border-color: #a855f7;
+  color: #e9d5ff;
+}
