@@ -90,6 +90,14 @@
 <header class="mobile-topbar" aria-label="Mobile header">
 
 <button type="button" class="mobile-cat-logo-btn" id="menuBtn" data-toggle-drawer aria-label="Open MY 2027 navigation menu" aria-expanded="false"></button>
+<button
+  type="button"
+  id="backBtnMobile"
+  aria-label="Go back"
+  onclick="if(history.length>1){history.back()}else{location.href='./'}"
+  style="width:38px;height:38px;margin:0 5px;background:#24103d;color:white;border:1px solid #a855f7;border-radius:10px;font-size:24px;cursor:pointer;">
+  &lt;
+</button>
 
 <div class="mobile-brand">
 <span class="mobile-brand-title">MY 2027</span>
